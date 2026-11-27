@@ -2,12 +2,14 @@ import * as THREE from 'three'
 import Experience from '../Experience.js'
 import {
     uniform, mix, positionWorld, cameraPosition, smoothstep, vec2, vec3, float,
-    floor, fract, step, texture, time, If, Fn
+    floor, fract, step, texture, time, If, Fn, vec4,
+    cameraProjectionMatrix, modelViewMatrix, positionLocal
 } from 'three/tsl'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
 import { dayNightTint, dayNightLitTint } from './DayNight.js'
 import {
     syncPropStylizedSunDirection,
+    setPropShadowLight,
     propLitTint,
     propShadowTint,
     propCoreLit0,
@@ -289,6 +291,8 @@ export default class Environment {
         this.sunLight.target.position.set(0, 0, 0)
         this.scene.add(this.sunLight.target)
         this.scene.add(this.sunLight)
+        // The stylized materials only listen to this light -- see propLightsNode.
+        setPropShadowLight(this.sunLight)
 
         this.skyLight = new THREE.HemisphereLight('#dbeafe', '#fef3c7', 0.7)
         this.scene.add(this.skyLight)
@@ -490,13 +494,12 @@ export default class Environment {
         // cloud shader this project already had and never used did value noise
         // in the shader, four octaves deep -- sixteen hashes a pixel.
         //
-        // Two: the sky is drawn BEFORE the terrain (it follows the camera, so
-        // three sorts it nearest, and depthWrite:false lets everything paint
-        // over it). That means this shader runs on every pixel of the screen,
-        // not on the sky you can see -- so what is added here is paid at full
-        // resolution whatever the shot. Hence the uniform branch below rather
-        // than a multiply by zero: a branch on a uniform is the same for every
-        // pixel in the draw, so the GPU skips the work outright when it is off.
+        // Two: the sky is drawn LAST and at the far plane (see the end of this
+        // method), so this only runs on the sky you can actually see. During
+        // an activity the camera looks up and that can be most of the screen,
+        // hence the uniform branch below rather than a multiply by zero: a
+        // branch on a uniform is the same for every pixel in the draw, so the
+        // GPU skips the work outright when it is off.
         this.uCloudAmount = uniform(0.0)
         // 0.07, and the small number is the point. The dome is flattened by
         // dividing xz by the height, so one unit here is already most of the
@@ -728,10 +731,30 @@ export default class Environment {
         })
         material.colorNode = vec3(skyColor)
 
+        // Drawn LAST among the opaques and pinned to the far plane, so it is
+        // only shaded where nothing else is.
+        //
+        // The dome follows the camera, which made three sort it as the nearest
+        // opaque and draw it FIRST; everything then painted over it. So the
+        // whole sky shader above -- gradient, sun, moon, stars, clouds -- ran
+        // on every pixel of the screen and was thrown away on most of them.
+        // From the follow camera's high angle the visible sky is a thin strip.
+        //
+        // z = w puts every vertex at depth exactly 1.0, the value the depth
+        // buffer is cleared to, so with three's default LessEqual test a sky
+        // fragment survives only where no geometry wrote depth -- and early-z
+        // kills the rest before the shader runs. It also means the dome can
+        // never be clipped by, or hide, anything near the far plane.
+        material.vertexNode = Fn(() => {
+            const clip = cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionLocal, 1.0))
+            return vec4(clip.x, clip.y, clip.w, clip.w)
+        })()
+
         const geometry = new THREE.SphereGeometry(1, 32, 16)
         this.sky = new THREE.Mesh(geometry, material)
         this.sky.scale.setScalar(60)
         this.sky.frustumCulled = false
+        this.sky.renderOrder = 1000
         this.scene.add(this.sky)
     }
 

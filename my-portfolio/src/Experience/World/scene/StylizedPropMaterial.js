@@ -9,7 +9,7 @@ import {
     texture, uv,
     normalWorld, positionWorld, cameraPosition, frontFacing,
     mix, smoothstep, max, pow, normalize,
-    If, Discard
+    If, Discard, lights
 } from 'three/tsl'
 import { dayNightTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
@@ -25,6 +25,27 @@ export const propShadowTint = uniform(new THREE.Vector3(0.58, 0.56, 0.68))
 /** N·L smoothstep edges on lit side (see outputNode). */
 export const propCoreLit0 = uniform(-0.22)
 export const propCoreLit1 = uniform(0.52)
+
+/**
+ * The only light these materials listen to: the sun, and only for its shadow.
+ *
+ * outputNode replaces the whole lit result, but NodeMaterial.setup() still
+ * builds the full Lambert lighting first and throws it away afterwards. With
+ * the scene's own lights node that meant every prop shader carried ambient,
+ * hemisphere, the sun AND both point lights (campfire, interior lamp) as dead
+ * code -- bigger WGSL, longer compiles, and a recompile whenever the set of
+ * lights changed. Ambient and hemisphere are already imitated by the tints
+ * above; the sun is kept because its shadow is what receivedShadowNode reads.
+ *
+ * Empty until Environment hands it the sun (setPropShadowLight), which happens
+ * long before the first frame compiles anything. Empty is also safe: no lights
+ * means no lighting and no shadow, and the output is unchanged.
+ */
+export const propLightsNode = lights([])
+
+export function setPropShadowLight(sunLight) {
+    propLightsNode.setLights(sunLight ? [sunLight] : [])
+}
 
 function toThreeColor(c) {
     if (c instanceof THREE.Color) return c.clone()
@@ -86,8 +107,18 @@ export function createStylizedPropNodeMaterial(options = {}) {
         transparent: useBlend,
         depthWrite: !useBlend
     })
-    if (map) material.map = map
+    // material.map is deliberately NOT set. outputNode samples the texture on
+    // its own, and the only other reader of `map` is the shadow pass: three
+    // turns a non-null map into `vec4(0, 0, 0, map.a)` there, which is one
+    // texture fetch per shadow-map fragment for props whose atlas has no
+    // useful alpha -- and with alphaTest at 0 it never discarded anything
+    // anyway. Cutouts say what they want explicitly, with maskShadowNode below.
+    material.lightsNode = propLightsNode
     material.userData.uTint = tintRgb
+    if (useCutout) {
+        // Leaf-shaped shadows instead of a solid card per frond.
+        material.maskShadowNode = texture(map, uv()).a.greaterThanEqual(float(alphaCutoff))
+    }
 
     const catchedShadow = float(1).toVar()
 

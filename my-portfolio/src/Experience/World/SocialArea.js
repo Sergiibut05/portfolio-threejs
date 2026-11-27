@@ -218,7 +218,8 @@ export default class SocialArea {
         const material = new THREE.MeshBasicNodeMaterial({
             transparent: true,
             depthWrite: false,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            forceSinglePass: true,
         })
         // No depth write means no say over ambient occlusion -- it abstains
         // rather than overriding what is behind it. See aoMask.js.

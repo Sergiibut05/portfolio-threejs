@@ -105,6 +105,7 @@ export default class Balloon {
                 transparent: true,
                 opacity: 1,
                 side: THREE.DoubleSide,
+                forceSinglePass: true,
                 depthWrite: false
             })
             const frag = new THREE.Mesh(geo, mat)

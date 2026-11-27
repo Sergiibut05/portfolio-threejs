@@ -121,7 +121,8 @@ export default class ObjectiveMarker {
         const mat = new THREE.MeshBasicNodeMaterial({
             transparent: true,
             depthWrite: false,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            forceSinglePass: true,
         })
         mat.colorNode = _bullseyeColor()
         const bullseyeAlpha = _bullseyeOpacity()
@@ -184,7 +185,8 @@ export default class ObjectiveMarker {
             transparent: true,
             opacity: 0.55,
             depthWrite: false,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            forceSinglePass: true,
         }))
         this.aimLineMesh.renderOrder = 2
         this._aimLineGroup.add(this.aimLineMesh)

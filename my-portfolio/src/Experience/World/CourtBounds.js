@@ -57,6 +57,7 @@ export default class CourtBounds {
             transparent: true,
             depthWrite: false,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             blending: THREE.AdditiveBlending
         })
         // No depth write means no say over ambient occlusion -- it abstains

@@ -48,6 +48,7 @@ export default class River {
         }
         const mat = new THREE.MeshBasicNodeMaterial({
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             transparent: true,
             depthWrite: false
         })

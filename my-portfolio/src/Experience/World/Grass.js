@@ -279,8 +279,14 @@ export default class Grass {
         })()
 
         // Material
+        // forceSinglePass: three draws every transparent DoubleSide material
+        // TWICE -- back faces, then front faces -- so a closed see-through
+        // shape sorts against itself. A blade is a flat card that writes depth,
+        // there is nothing to sort, and the second pass was 40k triangles of
+        // pure repetition every frame.
         this.material = new THREE.MeshBasicNodeMaterial({
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             transparent: true,
             depthWrite: true,
             alphaTest: 0.01
