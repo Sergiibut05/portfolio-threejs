@@ -35,6 +35,45 @@ import Experience from './Experience.js'
  */
 export const FX_NO_OCCLUDE_LAYER = 1
 
+/**
+ * Things that can push a pixel over the bloom threshold, each asking "is any
+ * of me on screen right now?".
+ *
+ * The bloom is twelve passes, and with a threshold of 1.0 almost nothing in
+ * this pastel world ever reaches it: dumped to the screen at noon from the
+ * follow camera, its contribution is pure black. What does reach it is short
+ * and known -- the campfire core and embers, the windows and street lamps once
+ * they light up, the interior lamp, the sun's disc, the highlights of the
+ * glossy balls. So rather than run the whole chain to add zero, each of those
+ * registers a test here and the pass only runs on frames where one says yes.
+ *
+ * A source that forgets to register does not break anything; it just loses its
+ * glow on frames where nothing else asked for the bloom. That is the failure to
+ * look for if something stops glowing.
+ *
+ * @param {(frustum: THREE.Frustum, camera: THREE.Camera) => boolean} test
+ * @returns {() => void} unregisters it
+ */
+const bloomSources = new Set()
+export function addBloomSource(test) {
+    bloomSources.add(test)
+    return () => bloomSources.delete(test)
+}
+
+/**
+ * The common case of addBloomSource: one mesh that can glow wherever it is,
+ * counted while it -- and every parent -- is visible and it is in frame.
+ */
+export function addBloomMesh(mesh) {
+    return addBloomSource((frustum) => {
+        for (let o = mesh; o; o = o.parent) if (!o.visible) return false
+        return frustum.intersectsObject(mesh)
+    })
+}
+
+const _bloomFrustum = new THREE.Frustum()
+const _bloomMatrix = new THREE.Matrix4()
+
 
 export default class Renderer {
     constructor() {
@@ -53,6 +92,9 @@ export default class Renderer {
         this.uEdgeThickness = uniform(2.4)
         this.uEdgeSuppress = uniform(1.6)
         this.uOutlineActive = uniform(0)
+        // 1 while some bloom source is on screen -- see addBloomSource.
+        this.uBloomOn = uniform(1)
+        this._bloomWanted = true
 
         // -- Final grade --
         //
@@ -523,7 +565,17 @@ export default class Renderer {
         // glass, which are emissive and above 1.0 — things ambient occlusion
         // has no business dimming.
         const bloomPass = bloom(sceneColor, 0.5, 0.6, 1.0)
-        composited = composited.add(bloomPass)
+        this._bloomPass = bloomPass
+        // Skipped on frames where no bloom source is on screen -- see
+        // addBloomSource. Same trick as the outline below: returning false
+        // leaves the frame unmarked, so the first frame that wants it renders
+        // fresh, and uBloomOn zeroes the stale targets in between.
+        const runBloom = bloomPass.updateBefore.bind(bloomPass)
+        bloomPass.updateBefore = (frame) => {
+            if (!this._bloomWanted) return false
+            return runBloom(frame)
+        }
+        composited = composited.add(bloomPass.mul(this.uBloomOn))
 
         // 2. Tilt-Shift Blur (Both Qualities)
         // Reduced intensity: radius 3 for High, 2 for Low to save GPU.
@@ -659,6 +711,19 @@ export default class Renderer {
         oc.updateMatrixWorld(true)
     }
 
+    /** See addBloomSource. A handful of sphere tests a frame. */
+    _anyBloomSourceVisible() {
+        if (bloomSources.size === 0) return true
+        const cam = this.camera.instance
+        cam.updateMatrixWorld()
+        _bloomMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
+        _bloomFrustum.setFromProjectionMatrix(_bloomMatrix, cam.coordinateSystem)
+        for (const test of bloomSources) {
+            if (test(_bloomFrustum, cam)) return true
+        }
+        return false
+    }
+
     setIrisTransitionEnabled(enabled) {
         if (this.irisEnabled) this.irisEnabled.value = enabled ? 1.0 : 0.0
     }
@@ -760,6 +825,9 @@ export default class Renderer {
 
         this.uOutlineActive.value = this.selectedObjects.length > 0 ? 1 : 0
         if (this.uOutlineActive.value) this._syncOutlineCamera()
+
+        this._bloomWanted = this._anyBloomSourceVisible()
+        this.uBloomOn.value = this._bloomWanted ? 1 : 0
         if (this.renderPipeline) {
             // One fresh composite per frame -- see compositedTex.
             if (this._compositedTex) this._compositedTex.textureNeedsUpdate = true

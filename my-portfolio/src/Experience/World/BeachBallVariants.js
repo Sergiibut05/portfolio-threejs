@@ -3,6 +3,7 @@ import { Fn, vec3, vec4, uv, float, mix, smoothstep, sin, abs, fract } from 'thr
 import Experience from '../Experience.js'
 import { t } from '../Utils/gameText.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
+import { addBloomMesh } from '../Renderer.js'
 
 /**
  * BeachBallVariants — the three balls the beach rally cycles through.
@@ -67,6 +68,8 @@ export default class BeachBallVariants {
         beachMesh.material = createStylizedPropNodeMaterial({
             map: beachMap, gloss: 0.85, shininess: 34
         })
+        // Glossy highlights cross the bloom threshold -- see addBloomSource.
+        addBloomMesh(beachMesh)
         this.entries.push({ id: 'playa', root: beachMesh, gravityScale: 1.0 })
 
         // ── futbol: rescale the authored ball to the same radius ──
@@ -80,6 +83,7 @@ export default class BeachBallVariants {
                 mesh.material = createStylizedPropNodeMaterial({
                     map, gloss: 0.35, shininess: 22
                 })
+                addBloomMesh(mesh)
                 // Authored ~131 units across and offset off-origin: normalise it
                 // to our radius and re-centre so the node position IS the ball
                 // centre, exactly like the beach ball.

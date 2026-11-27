@@ -9,7 +9,7 @@ import { seatOwnsInteract } from './seated.js'
 import InteractBadge, { anchorAbove } from './ui/InteractBadge.js'
 import { propShadowTint, propCoreLit0, propCoreLit1 } from './scene/StylizedPropMaterial.js'
 import { dayNightTint } from './DayNight.js'
-import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
+import { FX_NO_OCCLUDE_LAYER, addBloomSource } from '../Renderer.js'
 
 const _white = new THREE.Vector3(1, 1, 1)
 const _flat = new THREE.Vector3()
@@ -65,6 +65,9 @@ export default class HouseInterior {
         this.ready = false          // visuals built + rug resolved
         this.isInside = false
         this._busy = false          // mid-transition
+        // The lamp glass glows past 1.0 whenever it is lit, at any hour, and
+        // from inside the room it is nearly always in frame. See addBloomSource.
+        addBloomSource(() => this.isInside)
         this._outsideSpawn = null   // where to reappear when leaving
 
         // Rug interactive state (mirrors Mailbox/Door)

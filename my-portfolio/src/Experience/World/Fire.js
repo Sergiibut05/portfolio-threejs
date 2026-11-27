@@ -7,6 +7,9 @@ import {
 import Experience from '../Experience.js'
 import { snoise } from './TSL/NoiseNodes.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
+import { addBloomSource } from '../Renderer.js'
+
+const _bloomProbe = new THREE.Sphere()
 
 /**
  * Fire — stylized volumetric TSL fire
@@ -105,6 +108,21 @@ export default class Fire {
         this._buildFlames()
         this._buildEmbers()
         this._buildGlow()
+
+        // The core and the embers are pushed over 1.0 on purpose, day and
+        // night, so the bloom has to run whenever a fire is in frame. A sphere
+        // per fire around the flame and the first metre of embers above it.
+        this._removeBloomSource = addBloomSource((frustum) => {
+            if (!this.flameMesh?.visible) return false
+            const d = this._flameData
+            for (let i = 0; i < this.fireCount; i++) {
+                const s = d[i * 4 + 3]
+                _bloomProbe.center.set(d[i * 4], d[i * 4 + 1] + 0.8 * s, d[i * 4 + 2])
+                _bloomProbe.radius = 1.6 * s
+                if (frustum.intersectsSphere(_bloomProbe)) return true
+            }
+            return false
+        })
 
         if (this.debug.active) this.setDebug()
     }
@@ -515,6 +533,7 @@ export default class Fire {
     }
 
     dispose() {
+        this._removeBloomSource?.()
         for (const mesh of [this.flameMesh, this.emberMesh, this.glowMesh]) {
             if (!mesh) continue
             this.scene.remove(mesh)

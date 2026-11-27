@@ -4,6 +4,7 @@ import Experience from '../Experience.js'
 import { seatOwnsInteract } from './seated.js'
 import { dayNightLitTint } from './DayNight.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
+import { addBloomMesh } from '../Renderer.js'
 
 /**
  * Ball — a kickable football living by the carts/goal play area.
@@ -81,6 +82,10 @@ export default class Ball {
         material.colorNode = base.mul(dayNightLitTint)
 
         this.mesh = new THREE.Mesh(geometry, material)
+        // Its white panels, and later its glossy highlight, can cross the
+        // bloom threshold -- see addBloomSource. Same mesh for its whole life
+        // (only geometry and material are swapped), so registered once.
+        addBloomMesh(this.mesh)
         this.mesh.castShadow = true
         this.mesh.receiveShadow = false
         this.mesh.visible = false

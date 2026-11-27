@@ -7,6 +7,7 @@ import {
 } from 'three/tsl'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
 import { dayNightTint, dayNightLitTint } from './DayNight.js'
+import { addBloomSource } from '../Renderer.js'
 import {
     syncPropStylizedSunDirection,
     setPropShadowLight,
@@ -756,6 +757,21 @@ export default class Environment {
         this.sky.frustumCulled = false
         this.sky.renderOrder = 1000
         this.scene.add(this.sky)
+
+        // Two of the bloom's sources live here: the dusk lights (windows and
+        // street lamps share the curve below) and the sun's disc, which runs
+        // well over 1.0 whenever it is in frame. See addBloomSource.
+        const sunProbe = new THREE.Sphere(new THREE.Vector3(), 0.15)
+        addBloomSource((frustum, camera) => {
+            if (this.lampFactor > 0 || this.windowFactor > 0) return true
+            if (this.skySunDiskIntensity.value <= 0.01) return false
+            // One metre out along the sun direction: the side planes of a
+            // perspective frustum meet at the camera, so this is a direction
+            // test that the far plane can never interfere with. The radius
+            // (about 8.5 degrees) leaves room for the glow around the disc.
+            sunProbe.center.copy(this.skySunDirection.value).normalize().add(camera.position)
+            return frustum.intersectsSphere(sunProbe)
+        })
     }
 
     /** Find the keyframe segment for `t` (handles wrap-around) and blend it. */
