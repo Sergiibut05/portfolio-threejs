@@ -7,7 +7,7 @@ import {
 } from 'three/tsl'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
 import { dayNightTint, dayNightLitTint } from './DayNight.js'
-import { addBloomSource } from '../Renderer.js'
+import { addBloomSource, FX_NO_OCCLUDE_LAYER, SHADOW_ONLY_LAYER } from '../Renderer.js'
 import {
     syncPropStylizedSunDirection,
     setPropShadowLight,
@@ -279,6 +279,12 @@ export default class Environment {
 
         this.sunLight = new THREE.DirectionalLight('#fff4e6', 1.6)
         this.sunLight.shadow.camera.near = 0.5
+        // What the shadow camera draws: the default layer, the effects layer
+        // (exactly what it inherited from the main camera before this line
+        // existed) and the shadow-only stand-ins. three only honours this mask
+        // when it has a bit beyond layer 0, which it does.
+        this.sunLight.shadow.camera.layers.mask =
+            (1 << 0) | (1 << FX_NO_OCCLUDE_LAYER) | (1 << SHADOW_ONLY_LAYER)
         // castShadow, bias and normalBias are all quality-derived — see
         // applyShadowQuality.
         this.shadowNormalBiasTexels = SHADOW_NORMAL_BIAS_TEXELS

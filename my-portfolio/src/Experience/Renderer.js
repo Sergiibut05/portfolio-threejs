@@ -36,6 +36,16 @@ import Experience from './Experience.js'
 export const FX_NO_OCCLUDE_LAYER = 1
 
 /**
+ * Layer seen ONLY by the sun's shadow camera.
+ *
+ * For stand-ins that exist to cast a shadow and must never be drawn: the
+ * foliage's shadow proxies (see Foliage.js). The main and outline cameras do
+ * not enable it, the raycaster tests layer 0, and Environment adds it to the
+ * shadow camera's mask.
+ */
+export const SHADOW_ONLY_LAYER = 5
+
+/**
  * Things that can push a pixel over the bloom threshold, each asking "is any
  * of me on screen right now?".
  *

@@ -13,6 +13,36 @@ import { propSunDirection } from './scene/StylizedPropMaterial.js'
 import { dayNightLitTint } from './DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../Utils/DeviceCaps.js'
 import { excludeFromAO } from './aoMask.js'
+import { SHADOW_ONLY_LAYER } from '../Renderer.js'
+
+/**
+ * Shadow stand-in for one foliage cluster: a low-poly ball.
+ *
+ * The clusters themselves are 80 crossed cards (160 triangles), and in the
+ * shadow pass they are not even cards with leaf shapes: three's shadow
+ * material inherits `map.a`, `colorNode.a`, castShadowNode and maskShadowNode
+ * -- not opacityNode, which is where this material keeps its cutout -- and
+ * colorNode is a vec3 whose `.a` reads as 1. So every card landed in the
+ * shadow map as a solid square, 80 of them per cluster, ~330k triangles a
+ * frame for what reads on the ground as a soft round blob.
+ *
+ * A ball draws that same blob from 80 triangles, under the same 35 cm blur,
+ * and it does not care which way the camera faces -- the cards turn to face
+ * the camera every frame, so their shadow shifted whenever the camera did.
+ * The radius sits a touch past the unit sphere the cards are scattered in,
+ * because their 0.8 m faces reach beyond it.
+ */
+let _proxyGeometry = null
+let _proxyMaterial = null
+function shadowProxyAssets() {
+    if (!_proxyGeometry) {
+        _proxyGeometry = new THREE.IcosahedronGeometry(1.05, 1)
+        // Never drawn by a visible camera; the shadow pass swaps in its own
+        // material. This one only has to exist.
+        _proxyMaterial = new THREE.MeshBasicNodeMaterial({ colorWrite: false })
+    }
+    return { geometry: _proxyGeometry, material: _proxyMaterial }
+}
 
 function createRng(seed) {
     let s = seed | 0
@@ -240,6 +270,11 @@ export default class Foliage {
             this.scene.remove(this.mesh)
             this.mesh = null
         }
+        if (this.shadowProxy) {
+            this.scene.remove(this.shadowProxy)
+            this.shadowProxy.dispose()
+            this.shadowProxy = null
+        }
 
         const count = this.transformMatrices.length
         if (count === 0) return
@@ -255,7 +290,8 @@ export default class Foliage {
 
         this.mesh = new THREE.InstancedMesh(this.geometry, this.material.instance, count)
         this.mesh.receiveShadow = true
-        this.mesh.castShadow = true
+        // The cards receive; a ball per cluster casts. See shadowProxyAssets.
+        this.mesh.castShadow = !REAL_SHADOWS_SUPPORTED
         this.mesh.frustumCulled = false
 
         for (let i = 0; i < count; i++) {
@@ -264,6 +300,30 @@ export default class Foliage {
         this.mesh.instanceMatrix.needsUpdate = true
 
         this.scene.add(this.mesh)
+
+        if (REAL_SHADOWS_SUPPORTED) {
+            const { geometry, material } = shadowProxyAssets()
+            const proxy = new THREE.InstancedMesh(geometry, material, count)
+            const m = new THREE.Matrix4()
+            const q = new THREE.Quaternion()
+            const sc = new THREE.Vector3()
+            for (let i = 0; i < count; i++) {
+                const inst = this._instances[i]
+                m.compose(inst.position, q, sc.setScalar(inst.size))
+                proxy.setMatrixAt(i, m)
+            }
+            proxy.instanceMatrix.needsUpdate = true
+            // Static: a ball looks the same from every side, so unlike the
+            // cards these never need to turn.
+            proxy.instanceMatrix.setUsage(THREE.StaticDrawUsage)
+            proxy.computeBoundingSphere()
+            proxy.castShadow = true
+            proxy.receiveShadow = false
+            proxy.layers.set(SHADOW_ONLY_LAYER)
+            proxy.name = 'FoliageShadowProxy'
+            this.scene.add(proxy)
+            this.shadowProxy = proxy
+        }
     }
 
     update() {
@@ -314,6 +374,11 @@ export default class Foliage {
     }
 
     dispose() {
+        if (this.shadowProxy) {
+            this.scene.remove(this.shadowProxy)
+            this.shadowProxy.dispose()
+            this.shadowProxy = null
+        }
         if (this.mesh) {
             this.scene.remove(this.mesh)
             this.mesh.geometry?.dispose?.()
