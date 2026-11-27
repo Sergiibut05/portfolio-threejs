@@ -26,7 +26,7 @@ import {
     positionWorld, vertexStage,
     sin, floor, fract,
     smoothstep, clamp, mix, dot,
-    min, max, sqrt
+    min, max, sqrt, If
 } from 'three/tsl'
 import { fbm, colorRamp } from './NoiseNodes.js'
 
@@ -191,14 +191,11 @@ export function createFloorColorNode(uniforms, options = {}) {
     const debugSlabsMask = options.debugSlabsMask === true
 
     return Fn(() => {
-        const grassColor = grassPalette(uniforms).toVar()
-        const dirtColor = dirtPalette(uniforms).toVar()
-
         if (mode === 'grass') {
-            return vec4(grassColor, 1.0)
+            return vec4(grassPalette(uniforms), 1.0)
         }
         if (mode === 'dirt') {
-            return vec4(dirtColor, 1.0)
+            return vec4(dirtPalette(uniforms), 1.0)
         }
 
         // 'floor' mode — grass/dirt blended by baked texture (if provided),
@@ -215,8 +212,27 @@ export function createFloorColorNode(uniforms, options = {}) {
         } else {
             grassMask = float(1.0)
         }
+        grassMask = grassMask.toVar()
 
-        const baseColor = mix(dirtColor, grassColor, grassMask).toVar()
+        // Only the palette a pixel actually shows.
+        //
+        // Both used to be computed everywhere and blended by the mask -- two
+        // octave stacks of noise for the grass, two voronoi passes and a
+        // value noise for the dirt, on every pixel of the largest surface on
+        // screen. But the mask is a smoothstep: past its edges it is exactly
+        // 0 or exactly 1, and mix() there returns one input untouched. So
+        // pure grass and pure dirt skip the other palette, with output that is
+        // bit-identical, and only the thin band where they meet pays for both.
+        // Large regions branch the same way, which is the case GPUs handle
+        // well.
+        const baseColor = vec3(0.0).toVar()
+        If(grassMask.greaterThanEqual(1.0), () => {
+            baseColor.assign(grassPalette(uniforms))
+        }).ElseIf(grassMask.lessThanEqual(0.0), () => {
+            baseColor.assign(dirtPalette(uniforms))
+        }).Else(() => {
+            baseColor.assign(mix(dirtPalette(uniforms), grassPalette(uniforms), grassMask))
+        })
 
         // Slabs overlay — multiply by tiled slabs pattern where attribute > threshold.
         if (slabsTexture) {

@@ -73,10 +73,14 @@ export const snoise = Fn(([v]) => {
     const uv01 = i.add(vec2(0.0, 1.0)).div(res).add(halfPixel)
     const uv11 = i.add(vec2(1.0, 1.0)).div(res).add(halfPixel)
 
-    const a = texture(hashTexture, uv00).r
-    const b = texture(hashTexture, uv10).r
-    const c = texture(hashTexture, uv01).r
-    const d = texture(hashTexture, uv11).r
+    // Explicit level 0: the texture has no mipmaps and is Nearest, so this is
+    // bit-identical to a plain sample -- but it needs no derivatives, which
+    // makes it legal inside per-pixel branches (the floor's grass/dirt split)
+    // on browsers where three does not switch WGSL's uniformity check off.
+    const a = texture(hashTexture, uv00).level(0).r
+    const b = texture(hashTexture, uv10).level(0).r
+    const c = texture(hashTexture, uv01).level(0).r
+    const d = texture(hashTexture, uv11).level(0).r
 
     // Interpolate along x, then y
     const mixAB = mix(a, b, u.x)
