@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three'
 import Experience from '../../Experience.js'
-import { applyAtlasMaterial } from './SceneUtils.js'
+import { applyAtlasMaterial, mergeStaticMeshes } from './SceneUtils.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 
 export default class StaticPiece {
@@ -27,6 +27,9 @@ export default class StaticPiece {
         this.root.name = `StaticPiece:${name}`
 
         this._applyMaterial()
+        // Opt-in: only for pieces whose parts nobody addresses by name. See
+        // mergeStaticMeshes.
+        if (options.merge) mergeStaticMeshes(this.root)
         this.scene.add(this.root)
     }
 

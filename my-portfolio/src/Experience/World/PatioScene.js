@@ -172,7 +172,8 @@ export default class PatioScene {
         // ── Walls (Forest atlas) — patio boundaries, first thing the user sees.
         if (r.wallsModel) {
             this.pieces.walls = new StaticPiece('walls', r.wallsModel, {
-                map: r.forestAtlas || null
+                map: r.forestAtlas || null,
+                merge: true
             })
         }
         // River, house, bridge, infoBoard → decorative (see _setupProgressiveLoading)

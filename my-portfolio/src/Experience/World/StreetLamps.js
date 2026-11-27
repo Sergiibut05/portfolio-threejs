@@ -5,7 +5,7 @@ import {
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
-import { jsonInstancesToObjects } from './scene/SceneUtils.js'
+import { jsonInstancesToObjects, mergeStaticMeshes } from './scene/SceneUtils.js'
 import { dayNightTint } from './DayNight.js'
 
 /**
@@ -57,6 +57,9 @@ export default class StreetLamps {
         const matBody = createStylizedPropNodeMaterial({ map: r.tinyAtlas })
         const matLight = this._makeLightMaterial(r.tinyAtlas)
         const mPostInv = postNode.matrixWorld.clone().invert()
+        const root = new THREE.Group()
+        root.name = 'StreetLamps'
+        this.scene.add(root)
 
         for (const ref of refs) {
             const mRef = new THREE.Matrix4().compose(ref.position, ref.quaternion, ref.scale)
@@ -67,7 +70,7 @@ export default class StreetLamps {
             group.matrixAutoUpdate = false
             group.matrix.copy(G)
             group.add(clone)
-            this.scene.add(group)
+            root.add(group)
             group.updateMatrixWorld(true)
 
             this._applyMaterials(clone, matBody, matLight)
@@ -75,6 +78,10 @@ export default class StreetLamps {
             const lightNode = clone.getObjectByName('lamp-light')
             if (lightNode) this.heads.push(lightNode.getWorldPosition(new THREE.Vector3()))
         }
+
+        // Post, chain and lamp share the body material, the glass has its
+        // own: twenty draws for five lamps, in each pass, become two.
+        mergeStaticMeshes(root)
 
         this._buildFireflies()
         this.resolved = true

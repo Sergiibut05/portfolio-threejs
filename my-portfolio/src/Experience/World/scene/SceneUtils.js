@@ -39,6 +39,7 @@
  */
 import * as THREE from 'three'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const _q = new THREE.Quaternion()
 const _euler = new THREE.Euler()
@@ -255,4 +256,122 @@ export function findMesh(root, predicate) {
         if (c.isMesh && predicate(c)) found = c
     })
     return found
+}
+
+/**
+ * Collapse the static meshes under `root` into one mesh per material.
+ *
+ * A glTF exported from Blender keeps every object as its own mesh, and a mesh
+ * is a draw call -- in the scene pass AND again in the shadow pass. At runtime
+ * these pieces all end up sharing one material anyway (the atlas, or the
+ * borders' grass shader), so nothing but bookkeeping keeps them apart: the
+ * perimeter alone was ~20 draws in each pass, and the five street lamps 20
+ * more. Same picture, same material, one draw.
+ *
+ * Meshes are grouped by everything that decides HOW they are drawn --
+ * material, shadow flags, render order, layers and the attribute set -- so a
+ * merge can never change what one of them looks like. Their transforms are
+ * baked in, relative to `root`, and the originals are removed.
+ *
+ * ONLY FOR PIECES NOTHING ADDRESSES BY NAME. Anything raycast, outlined,
+ * animated or looked up with getObjectByName must keep its own mesh.
+ *
+ * The cost is culling granularity: one merged mesh is drawn whole whenever any
+ * part of it is in view. For low-poly scenery that is a few thousand extra
+ * vertices, against a draw call per piece per pass.
+ *
+ * @param {THREE.Object3D} root
+ * @param {object} [options]
+ * @param {string[]} [options.attributes] attributes to keep, when present
+ * @returns {number} meshes removed (merged away)
+ */
+export function mergeStaticMeshes(root, { attributes = ['position', 'normal', 'uv'] } = {}) {
+    root.updateMatrixWorld(true)
+    const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert()
+    const groups = new Map()
+
+    root.traverse((child) => {
+        if (!child.isMesh || child.isInstancedMesh || child.isSkinnedMesh) return
+        if (Array.isArray(child.material) || !child.visible) return
+        if (child.geometry.morphAttributes && Object.keys(child.geometry.morphAttributes).length) return
+        const geo = child.geometry
+        const attrs = attributes.filter((n) => geo.attributes[n])
+        if (!attrs.includes('position')) return
+        const key = [
+            child.material.uuid, child.castShadow, child.receiveShadow,
+            child.renderOrder, child.layers.mask, child.frustumCulled,
+            attrs.map((n) => n + geo.attributes[n].itemSize).join(','),
+            geo.index ? 'i' : 'n'
+        ].join('|')
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push({ child, attrs })
+    })
+
+    let removed = 0
+    const m = new THREE.Matrix4()
+    for (const list of groups.values()) {
+        if (list.length < 2) continue
+
+        const geometries = list.map(({ child, attrs }) => {
+            const src = child.geometry
+            const out = new THREE.BufferGeometry()
+            // Plain float copies: glTF attributes are often quantised
+            // (normalised int16/int8) and would not survive a baked transform
+            // or merge with a differently-quantised neighbour.
+            for (const name of attrs) {
+                const a = src.attributes[name]
+                const arr = new Float32Array(a.count * a.itemSize)
+                for (let i = 0; i < a.count; i++) {
+                    for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(i, c)
+                }
+                out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize))
+            }
+            m.multiplyMatrices(toRoot, child.matrixWorld)
+            const mirrored = m.determinant() < 0
+            if (src.index) {
+                const idx = Uint32Array.from(src.index.array)
+                // A mirroring transform flips triangle winding, which would
+                // turn a front-sided piece inside out.
+                if (mirrored) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t }
+                out.setIndex(new THREE.BufferAttribute(idx, 1))
+            } else if (mirrored) {
+                for (const name of attrs) {
+                    const a = out.attributes[name], s = a.itemSize, arr = a.array
+                    for (let v = 0; v < a.count; v += 3) {
+                        for (let c = 0; c < s; c++) {
+                            const t = arr[(v + 1) * s + c]; arr[(v + 1) * s + c] = arr[(v + 2) * s + c]; arr[(v + 2) * s + c] = t
+                        }
+                    }
+                }
+            }
+            out.applyMatrix4(m)
+            return out
+        })
+
+        const merged = mergeGeometries(geometries, false)
+        for (const g of geometries) g.dispose()
+        if (!merged) continue
+        merged.computeBoundingSphere()
+        merged.computeBoundingBox()
+
+        const first = list[0].child
+        const mesh = new THREE.Mesh(merged, first.material)
+        mesh.name = `${root.name || 'static'}:merged`
+        mesh.castShadow = first.castShadow
+        mesh.receiveShadow = first.receiveShadow
+        mesh.renderOrder = first.renderOrder
+        mesh.layers.mask = first.layers.mask
+        mesh.frustumCulled = first.frustumCulled
+        root.add(mesh)
+
+        // Not disposed: clones share their geometry with the source (and
+        // each other), and freeing it could pull it from under a mesh that
+        // was not merged. Unreferenced, it is collected like anything else.
+        for (const { child } of list) {
+            child.parent?.remove(child)
+            removed++
+        }
+        removed--
+    }
+    return removed
 }

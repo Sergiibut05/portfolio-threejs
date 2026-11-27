@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import Experience from '../../Experience.js'
 import { createFloorColorNode } from '../TSL/FloorShader.js'
+import { mergeStaticMeshes } from './SceneUtils.js'
 
 export default class GrassBorders {
     constructor(gltf, sharedUniforms) {
@@ -33,6 +34,10 @@ export default class GrassBorders {
             child.castShadow = true
             child.receiveShadow = true
         })
+
+        // ~20 hills, one material, nothing that looks them up by name: one
+        // draw instead of one per hill, in both the scene and shadow passes.
+        mergeStaticMeshes(this.root)
 
         this.scene.add(this.root)
     }
