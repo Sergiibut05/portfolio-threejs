@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import {
     pass, uniform, float, screenUV, screenSize, mix, smoothstep, abs,
     vec2, vec3, vec4, max, length, luminance, renderOutput, mrt, output,
-    normalView
+    normalView, directionToColor, colorToDirection, sample, convertToTexture
 } from 'three/tsl'
 import { outline } from 'three/examples/jsm/tsl/display/OutlineNode.js'
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js'
@@ -272,6 +272,16 @@ export default class Renderer {
     }
 
     _buildPostProcessingPipeline() {
+        // RenderPipeline only picks up a new outputNode when it is told to:
+        // its _update() rebuilds the output quad if and only if needsUpdate is
+        // true, and nothing else sets it after the first frame. Without this
+        // every rebuild here was built and then ignored -- a switch to low
+        // quality kept rendering high's whole post chain (AO included), and
+        // the debug buffer views never appeared. Set first, so the early
+        // return of the debug views below is covered too.
+        if (this.renderPipeline) this.renderPipeline.needsUpdate = true
+        this._compositedTex = null
+
         const scenePass = pass(this.scene, this.camera.instance)
 
         // The pass carries a second, single-value attachment: 1 means "this
@@ -302,11 +312,27 @@ export default class Renderer {
             [AO_MASK]: float(1),
             // Alpha 1 so an opaque surface actually writes it; the depth-less
             // ones override with alpha 0 and leave the surface behind intact.
-            [AO_NORMAL]: vec4(normalView, 1),
+            // Packed into 0..1 -- see the attachment types just below.
+            [AO_NORMAL]: vec4(directionToColor(normalView), 1),
         })
         sceneMRT.setBlendMode(AO_MASK, { blending: THREE.MaterialBlending })
         sceneMRT.setBlendMode(AO_NORMAL, { blending: THREE.MaterialBlending })
         scenePass.setMRT(sceneMRT)
+
+        // 8 bits per channel for the two side attachments, not the half
+        // floats PassNode hands every attachment by default.
+        //
+        // Both are written on every frame at every quality level, so their
+        // width is bandwidth paid on every pixel the scene touches: two RGBA16F
+        // targets are 16 bytes a pixel on top of the colour, these are 8. A
+        // 0..1 mask loses nothing at 8 bits, and normals packed with
+        // directionToColor are what three's own GTAO examples feed it. Kept
+        // RGBA rather than single-channel: the attachments blend by their
+        // alpha (that is how the depth-less effects abstain, see aoMask.js),
+        // and a target without alpha has nothing to blend by.
+        scenePass.getTexture(AO_MASK).type = THREE.UnsignedByteType
+        scenePass.getTexture(AO_NORMAL).type = THREE.UnsignedByteType
+
         const sceneColor = scenePass.getTextureNode('output')
 
         // 0. Ambient occlusion (high only) — contact shadow where things meet.
@@ -341,7 +367,11 @@ export default class Renderer {
             // rasteriser already knows every normal it draws, so writing them
             // to an attachment costs nothing extra and that pass disappears.
             const depthTexture = scenePass.getTextureNode('depth')
-            const normalTexture = scenePass.getTextureNode(AO_NORMAL)
+            // Stored packed into 0..1 (8-bit attachment); every AO node reads
+            // its normals through `.sample(uv)`, so unpacking there serves all
+            // three of them.
+            const packedNormal = scenePass.getTextureNode(AO_NORMAL)
+            const normalTexture = sample((uvNode) => colorToDirection(packedNormal.sample(uvNode).rgb))
             this._normalCache = normalTexture
 
             // Two algorithms, one switch. Kept side by side rather than
@@ -405,7 +435,7 @@ export default class Renderer {
             // artefactos de hoy se ha hecho deduciendo desde el frame final,
             // que es adivinar; esto permite mirar la entrada.
             this._debugBuffers = {
-                normal: vec4(normalTexture.rgb.mul(0.5).add(0.5), 1.0),
+                normal: vec4(packedNormal.rgb, 1.0),
                 mask: vec4(vec3(mask), 1.0),
                 ao: vec4(vec3(occlusion.r), 1.0),
                 // Invertido y multiplicado: la oclusion real aqui es sutil
@@ -500,10 +530,34 @@ export default class Renderer {
         // Half res on desktop only (see Quality.tiltShiftHalfRes): the
         // direction halves with it, because the node steps in texels of its
         // own target and twice-as-big texels would double the blur width.
+        //
+        // The composite is drawn into a texture ONCE PER FRAME, and both the
+        // blur and the final mix read that texture.
+        //
+        // gaussianBlur used to be handed the composite as a node, so it wrapped
+        // it in an RTTNode of its own. An RTTNode updates on every render CALL
+        // that uses it, not once per frame -- counted at four full-resolution
+        // redraws a frame -- and each redraw ran everything inlined into the
+        // composite, the ambient-occlusion denoise above included (sixteen
+        // taps of depth, normal and AO per pixel; DenoiseNode is not a pass,
+        // it is pasted into whichever shader samples it). The final mix then
+        // evaluated the composite a fifth time instead of reading the copy.
+        // Measured at 3840x2160 on an RTX 40-series: the denoise cost 1.4 ms
+        // evaluated once and 4.8 ms in the pipeline.
+        //
+        // Refreshed by hand, from update(). updateBeforeType FRAME does not
+        // help here: three advances its node frame on every renderer.render()
+        // call, and the pipeline's passes are nested render calls, so "once a
+        // frame" still came out as three redraws. With autoUpdate off the node
+        // only redraws when textureNeedsUpdate is set, which is once a frame.
+        const compositedTex = convertToTexture(composited)
+        compositedTex.autoUpdate = false
+        this._compositedTex = compositedTex
+
         const blurRadius = this.quality.tiltShiftRadius
         const blurHalfRes = this.quality.tiltShiftHalfRes
         const blurredScene = gaussianBlur(
-            composited,
+            compositedTex,
             vec2(blurHalfRes ? 0.5 : 1),
             blurRadius,
             blurHalfRes ? { resolutionScale: 0.5 } : {}
@@ -513,7 +567,7 @@ export default class Renderer {
         const distFromCenter = abs(screenUV.y.sub(centerY))
         const blurFactor = smoothstep(0.15, 0.45, distFromCenter)
 
-        let finalOutput = mix(composited, blurredScene, blurFactor)
+        let finalOutput = mix(compositedTex, blurredScene, blurFactor)
 
         // 3. Iris transition (Animal Crossing Style)
         const ratio = screenSize.x.div(screenSize.y)
@@ -707,6 +761,8 @@ export default class Renderer {
         this.uOutlineActive.value = this.selectedObjects.length > 0 ? 1 : 0
         if (this.uOutlineActive.value) this._syncOutlineCamera()
         if (this.renderPipeline) {
+            // One fresh composite per frame -- see compositedTex.
+            if (this._compositedTex) this._compositedTex.textureNeedsUpdate = true
             this.renderPipeline.render()
         }
     }

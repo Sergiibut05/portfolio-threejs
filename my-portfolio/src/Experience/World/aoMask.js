@@ -1,4 +1,4 @@
-import { mrt, float, vec4, normalView } from 'three/tsl'
+import { mrt, float, vec4, normalView, directionToColor } from 'three/tsl'
 
 /**
  * Letting a surface opt OUT of ambient occlusion.
@@ -171,8 +171,10 @@ export function withAOMask(colorNode, { writesDepth = true, receivesAO = 1 } = {
         // still reads the bed's depth, and occlusion computed from a depth and
         // a normal belonging to different surfaces is exactly the artefact this
         // file exists to prevent.
+        // Packed into 0..1, exactly as the scene pass packs it: the attachment
+        // is 8-bit unsigned (see Renderer.js) and a signed normal would clamp.
         [AO_NORMAL]: writesDepth
-            ? vec4(normalView, 1)
+            ? vec4(directionToColor(normalView), 1)
             : vec4(0, 0, 0, 0),
     })
 }
