@@ -5,7 +5,7 @@ import {
     mix, normalWorld, sin, cos,
     positionLocal, rotateUV, smoothstep,
     screenUV, screenSize, positionWorld, cameraPosition,
-    attribute
+    attribute, vec3, normalLocal, max, vertexStage
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -73,7 +73,6 @@ export default class Foliage {
 
         // Pre-allocated helpers — avoid GC pressure in update()
         this._tmpVec3 = new THREE.Vector3()
-        this._billboardObj = new THREE.Object3D()
         this._instances = [] // { position: Vector3, size: number }
 
         this.setGeometry()
@@ -165,9 +164,13 @@ export default class Foliage {
 
         // Foliage alpha: sample texture with wind-rotated UVs
         const foliageAlpha = Fn(() => {
+            // Per VERTEX, then interpolated: the sway angle comes from
+            // sin/cos of the card's position, which barely changes across a
+            // 0.8 m card, and the cards are the most overdrawn surface in the
+            // scene -- four evaluations a card instead of hundreds.
             const rotatedUv = rotateUV(
                 uv(),
-                windOffset().mul(2.2),
+                vertexStage(windOffset()).mul(2.2),
                 vec2(0.5)
             )
             return texture(foliageTexture, rotatedUv).b
@@ -227,6 +230,40 @@ export default class Foliage {
             side: THREE.DoubleSide
         })
         this.material.instance.colorNode = colorNode
+
+        // Billboarding, on the GPU.
+        //
+        // Every cluster turns about its own vertical axis to face the camera.
+        // That used to be done on the CPU: an atan2 and a matrix compose for
+        // each of ~2,000 instances, and the whole instanceMatrix buffer
+        // re-uploaded, every frame. Here the instance matrices are static
+        // (position and size only) and each vertex is turned about its
+        // instance's centre instead -- same rotation, no per-frame JS, no
+        // upload, and it holds for any camera, including the ones the
+        // minigames swing around.
+        //
+        // positionLocal here is the cluster's own geometry, centred on its
+        // origin, and the instance matrix (position and size) is applied to
+        // whatever this returns -- the same convention Grass relies on. So
+        // the turn is about the local origin; the world centre is only needed
+        // to know which way the camera is. The normal turns with it: the
+        // colour above reads normalWorld to split the crown into its lit and
+        // shaded tones.
+        const center = attribute('aFoliageCenter', 'vec3')
+        this.material.instance.positionNode = Fn(() => {
+            // sin and cos of atan2(dx, dz), straight from the normalised
+            // offset -- the trig would only be undone again.
+            const d = cameraPosition.xz.sub(center.xz)
+            const dir = d.div(max(d.length(), float(1e-4)))
+            const s = dir.x
+            const c = dir.y
+            const p = positionLocal
+            const n = normalLocal
+            normalLocal.assign(vec3(
+                n.x.mul(c).add(n.z.mul(s)), n.y, n.z.mul(c).sub(n.x.mul(s))))
+            return vec3(
+                p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s)))
+        })()
         this.material.instance.opacityNode = smoothstep(0.0, 0.03, alphaNode)
         this.material.instance.alphaTestNode = uniform(0.5)
         this.material.instance.transparent = false
@@ -246,20 +283,16 @@ export default class Foliage {
     setFromReferences() {
         this._instances = []
         this.transformMatrices = []
-        const camPos = this.experience.camera.instance.position
-
         for (const _child of this.references) {
             const size = _child.scale.x
             const pos = _child.position.clone()
             this._instances.push({ position: pos, size })
 
+            // Position and size only: the turn toward the camera happens in
+            // the vertex shader -- see positionNode in setMaterial.
             const object = new THREE.Object3D()
             object.position.copy(pos)
             object.scale.setScalar(size)
-            // Initial billboard orientation toward camera
-            const dx = camPos.x - pos.x
-            const dz = camPos.z - pos.z
-            object.rotation.y = Math.atan2(dx, dz)
             object.updateMatrix()
             this.transformMatrices.push(object.matrix.clone())
         }
@@ -288,6 +321,13 @@ export default class Foliage {
         }
         this.geometry.setAttribute('aTreeSeed', new THREE.InstancedBufferAttribute(seeds, 1))
 
+        const centers = new Float32Array(count * 3)
+        for (let i = 0; i < count; i++) {
+            const p = this._instances[i].position
+            centers[i * 3] = p.x; centers[i * 3 + 1] = p.y; centers[i * 3 + 2] = p.z
+        }
+        this.geometry.setAttribute('aFoliageCenter', new THREE.InstancedBufferAttribute(centers, 3))
+
         this.mesh = new THREE.InstancedMesh(this.geometry, this.material.instance, count)
         this.mesh.receiveShadow = true
         // The cards receive; a ball per cluster casts. See shadowProxyAssets.
@@ -298,6 +338,7 @@ export default class Foliage {
             this.mesh.setMatrixAt(i, this.transformMatrices[i])
         }
         this.mesh.instanceMatrix.needsUpdate = true
+        this.mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage)
 
         this.scene.add(this.mesh)
 
@@ -330,22 +371,7 @@ export default class Foliage {
         // Wind time
         this.material.uTime.value = this.time.elapsed * 0.001
 
-        // Billboard: rotate each instance to face the camera around the Y axis
-        if (this.mesh && this._instances.length > 0) {
-            const camPos = this.experience.camera.instance.position
-            const obj = this._billboardObj
-            for (let i = 0; i < this._instances.length; i++) {
-                const inst = this._instances[i]
-                const dx = camPos.x - inst.position.x
-                const dz = camPos.z - inst.position.z
-                obj.position.copy(inst.position)
-                obj.scale.setScalar(inst.size)
-                obj.rotation.set(0, Math.atan2(dx, dz), 0)
-                obj.updateMatrix()
-                this.mesh.setMatrixAt(i, obj.matrix)
-            }
-            this.mesh.instanceMatrix.needsUpdate = true
-        }
+        // (The billboard turn lives in the vertex shader now -- positionNode.)
 
         // See-through: use stable center to avoid projection jitter
         if (this.seeThrough) {
