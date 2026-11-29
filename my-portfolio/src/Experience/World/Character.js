@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { keyboardTaken } from '../Utils/keyboardOwners.js'
 import { socialAreaOwnsArrows } from './SocialArea.js'
 
@@ -299,9 +300,9 @@ export default class Character {
             child.castShadow = true
             child.receiveShadow = true
 
-            const material = new THREE.MeshLambertMaterial({
+            const material = applyDefaultLighting(new THREE.MeshLambertNodeMaterial({
                 map: this.atlas
-            })
+            }))
             this._skinMaterials.push(material)
             child.material = material
         })

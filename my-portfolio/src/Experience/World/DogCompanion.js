@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
+import { toDefaultLitMaterial } from './scene/DefaultLighting.js'
 import {
     collectSitBones, beginSitFrame, endSitFrame, applySitPose,
     SIT_RIG_LIFT, SIT_BLEND_SPEED
@@ -95,6 +96,9 @@ export default class DogCompanion {
         this.model.traverse((child) => {
             if (child.isMesh) {
                 child.castShadow = true
+                // The glTF's MeshStandardMaterial, swapped for the default
+                // Lambert lighting -- see scene/DefaultLighting.js.
+                if (!child.material?.isNodeMaterial) child.material = toDefaultLitMaterial(child.material)
             }
             if (child.isBone) {
                 const n = child.name.toLowerCase()

@@ -10,6 +10,7 @@ import InteractBadge, { anchorAbove } from './ui/InteractBadge.js'
 import { propShadowTint, propCoreLit0, propCoreLit1 } from './scene/StylizedPropMaterial.js'
 import { dayNightTint } from './DayNight.js'
 import { FX_NO_OCCLUDE_LAYER, addBloomSource } from '../Renderer.js'
+import { adoptPointLight } from './scene/DefaultLighting.js'
 
 const _white = new THREE.Vector3(1, 1, 1)
 const _flat = new THREE.Vector3()
@@ -243,7 +244,9 @@ export default class HouseInterior {
         const P = this.lampParams
         this.lampLight = new THREE.PointLight(this.uLampColor.value, P.intensity, P.distance, 2)
         this.lampLight.castShadow = false
-        this.scene.add(this.lampLight)
+        // Evaluated in the lit materials' shaders, not by three -- see
+        // scene/DefaultLighting.js. Still animated here exactly as before.
+        adoptPointLight(this.lampLight)
 
         // Additive halo (Bruno-style glow sprite, like the fireflies).
         const dGlow = length(uv().sub(0.5))

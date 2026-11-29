@@ -5,6 +5,7 @@ import { seatOwnsInteract } from './seated.js'
 import { dayNightLitTint } from './DayNight.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 import { addBloomMesh } from '../Renderer.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
 /**
  * Ball — a kickable football living by the carts/goal play area.
@@ -80,6 +81,7 @@ export default class Ball {
 
         const material = new THREE.MeshLambertNodeMaterial()
         material.colorNode = base.mul(dayNightLitTint)
+        applyDefaultLighting(material)
 
         this.mesh = new THREE.Mesh(geometry, material)
         // Its white panels, and later its glossy highlight, can cross the

@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import Experience from '../../Experience.js'
 import { createFloorColorNode } from '../TSL/FloorShader.js'
 import { mergeStaticMeshes } from './SceneUtils.js'
+import { applyDefaultLighting } from './DefaultLighting.js'
 
 export default class GrassBorders {
     constructor(gltf, sharedUniforms) {
@@ -26,6 +27,7 @@ export default class GrassBorders {
             depthWrite: true
         })
         material.colorNode = createFloorColorNode(sharedUniforms, { mode: 'grass' })
+        applyDefaultLighting(material)
 
         this.root.traverse((child) => {
             if (!child.isMesh) return

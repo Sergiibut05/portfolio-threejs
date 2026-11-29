@@ -8,6 +8,7 @@ import {
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
 import { dayNightTint, dayNightLitTint } from './DayNight.js'
 import { addBloomSource, FX_NO_OCCLUDE_LAYER, SHADOW_ONLY_LAYER } from '../Renderer.js'
+import { setDefaultLightingSources } from './scene/DefaultLighting.js'
 import {
     syncPropStylizedSunDirection,
     setPropShadowLight,
@@ -303,6 +304,11 @@ export default class Environment {
 
         this.skyLight = new THREE.HemisphereLight('#dbeafe', '#fef3c7', 0.7)
         this.scene.add(this.skyLight)
+
+        // The sun is the only light left in the scene. Ambient and hemisphere
+        // keep being animated here, as data: the lit materials evaluate them
+        // in their own shaders -- see scene/DefaultLighting.js.
+        setDefaultLightingSources({ ambient: this.ambientLight, hemisphere: this.skyLight, sun: this.sunLight })
 
         // Deliberately NOT subscribed to quality 'change'.
         //

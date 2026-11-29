@@ -52,6 +52,15 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
    - Sigue el personaje del jugador
    - Frustum culling automático
 
+## Iluminación: una sola luz
+
+La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambiental, hemisférica y las PointLights (hoguera, lámpara del interior) siguen existiendo y animándose como datos, fuera del grafo de escena. Los materiales las evalúan en su propio shader:
+
+- **Props estilizados**: `createStylizedPropNodeMaterial` (sombra por N·L + sombra proyectada, estilo Bruno Simon).
+- **Todo lo demás iluminado** (suelo, bordes, follaje, flores, personaje, perro, marcador…): `applyDefaultLighting(material)` o `toDefaultLitMaterial(old)` de `World/scene/DefaultLighting.js`. Reproduce el Lambert de three término a término (validado con capturas a semilla fija: igual dentro del ruido).
+- **Un material iluminado nuevo DEBE pasar por uno de los dos.** Un Lambert/Standard sin ellos solo recibiría el sol y saldría oscuro.
+- Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez).
+
 ## Optimización para Rendimiento
 
 ### Rendering Pipeline

@@ -4,6 +4,7 @@ import Experience from '../Experience.js'
 import { t } from '../Utils/gameText.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 import { addBloomMesh } from '../Renderer.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
 /**
  * BeachBallVariants — the three balls the beach rally cycles through.
@@ -195,6 +196,7 @@ function _firstMesh(root) {
 /** Brown shell + fibrous streaks + the three dark "eyes". */
 function _coconutMaterial() {
     const material = new THREE.MeshLambertNodeMaterial()
+    applyDefaultLighting(material)
 
     material.colorNode = Fn(() => {
         const p = uv()

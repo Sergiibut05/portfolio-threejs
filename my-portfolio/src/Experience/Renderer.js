@@ -15,6 +15,7 @@ import { AO_MASK, AO_NORMAL, sweepDepthlessFromAO } from './World/aoMask.js'
 import Experience from './Experience.js'
 import DynamicResolution from './Utils/DynamicResolution.js'
 import StatsOverlay from './Utils/StatsOverlay.js'
+import { updateDefaultLighting } from './World/scene/DefaultLighting.js'
 
 /**
  * Layer for additive effects that must NOT act as outline occluders.
@@ -869,6 +870,10 @@ export default class Renderer {
         this.uBloomOn.value = this._bloomWanted ? 1 : 0
 
         this._updateDynamicResolution()
+
+        // The lights the shaders evaluate themselves, with this frame's final
+        // values (Environment, Fire and the interior have all run by now).
+        updateDefaultLighting()
         if (this.renderPipeline) {
             // One fresh composite per frame -- see compositedTex.
             if (this._compositedTex) this._compositedTex.textureNeedsUpdate = true

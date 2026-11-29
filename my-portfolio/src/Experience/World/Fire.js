@@ -8,6 +8,7 @@ import Experience from '../Experience.js'
 import { snoise } from './TSL/NoiseNodes.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
 import { addBloomSource } from '../Renderer.js'
+import { adoptPointLight } from './scene/DefaultLighting.js'
 
 const _bloomProbe = new THREE.Sphere()
 
@@ -383,7 +384,9 @@ export default class Fire {
             light.position.set(position.x, position.y + 0.7 * scale, position.z)
             light.userData.baseIntensity = this.lightBaseIntensity * scale
             light.userData.seed = Math.random() * 100
-            this.scene.add(light)
+            // Evaluated by the lit materials' shaders, not by three -- see
+            // scene/DefaultLighting.js. Still flickered by update() below.
+            adoptPointLight(light)
             this.lights.push(light)
         }
 

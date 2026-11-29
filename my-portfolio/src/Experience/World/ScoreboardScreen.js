@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { texture, uv, vec2 } from 'three/tsl'
 import Experience from '../Experience.js'
 import Leaderboard from '../Utils/Leaderboard.js'
@@ -76,6 +77,8 @@ export default class ScoreboardScreen {
         mat.colorNode = texture(this.texture, uvFlipped)
         // Self-lit a touch so the screen reads in shade like a display.
         mat.emissiveNode = texture(this.texture, uvFlipped).mul(0.25)
+        // After emissiveNode, which the default lighting adds on top.
+        applyDefaultLighting(mat)
         mesh.material?.dispose?.()
         mesh.material = mat
         this.material = mat

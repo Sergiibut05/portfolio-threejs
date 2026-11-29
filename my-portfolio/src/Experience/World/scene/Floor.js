@@ -26,6 +26,7 @@ import { createFloorColorNode, grassPalette } from '../TSL/FloorShader.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
+import { applyDefaultLighting } from './DefaultLighting.js'
 
 const _vA = new THREE.Vector3()
 const _vB = new THREE.Vector3()
@@ -231,6 +232,7 @@ export default class Floor {
             side: THREE.DoubleSide,
             depthWrite: true
         })
+        applyDefaultLighting(material)
         material.colorNode = createFloorColorNode(this.uniforms, {
             mode: 'floor',
             bakedGrass: this.bakedGrass || null,
@@ -254,6 +256,7 @@ export default class Floor {
             side: THREE.DoubleSide,
             depthWrite: true
         })
+        applyDefaultLighting(material)
         material.colorNode = createFloorColorNode(this.uniforms, { mode: 'dirt' })
             .mul(vec4(dayNightLitTint, 1.0))
 

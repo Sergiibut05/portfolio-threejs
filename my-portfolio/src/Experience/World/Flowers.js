@@ -5,6 +5,7 @@ import {
     If, Discard
 } from 'three/tsl'
 import Experience from '../Experience.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
 /**
  * Flowers
@@ -218,6 +219,7 @@ export default class Flowers {
         })
         this.material.positionNode = posNode
         this.material.colorNode = colorNode
+        applyDefaultLighting(this.material)
     }
 
     setMesh() {

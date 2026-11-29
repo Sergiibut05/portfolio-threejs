@@ -20,6 +20,7 @@
  */
 import * as THREE from 'three'
 import Experience from '../Experience.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { vec4 } from 'three/tsl'
 import Floor, { createDefaultFloorUniforms } from './scene/Floor.js'
 import { createFloorColorNode } from './TSL/FloorShader.js'
@@ -111,7 +112,7 @@ export default class PatioScene {
     _applySandMaterial(root, meshName) {
         const mesh = root?.getObjectByName?.(meshName)
         if (!mesh) return
-        const material = new THREE.MeshLambertNodeMaterial({ side: THREE.FrontSide })
+        const material = applyDefaultLighting(new THREE.MeshLambertNodeMaterial({ side: THREE.FrontSide }))
         material.colorNode = createFloorColorNode(this.floorUniforms, { mode: 'dirt' })
             .mul(vec4(dayNightLitTint, 1.0))
         mesh.material?.dispose?.()

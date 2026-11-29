@@ -14,6 +14,7 @@ import { dayNightLitTint } from './DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../Utils/DeviceCaps.js'
 import { excludeFromAO } from './aoMask.js'
 import { SHADOW_ONLY_LAYER } from '../Renderer.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
 /**
  * Shadow stand-in for one foliage cluster: a low-poly ball.
@@ -230,6 +231,7 @@ export default class Foliage {
             side: THREE.DoubleSide
         })
         this.material.instance.colorNode = colorNode
+        applyDefaultLighting(this.material.instance)
 
         // Billboarding, on the GPU.
         //
