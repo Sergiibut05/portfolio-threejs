@@ -20,9 +20,9 @@
  * are configurable both via constructor options and the debug GUI.
  */
 import * as THREE from 'three'
-import { uniform, vec4 } from 'three/tsl'
+import { uniform, vec3, vec4, float, uv, sRGBTransferOETF } from 'three/tsl'
 import Experience from '../../Experience.js'
-import { createFloorColorNode } from '../TSL/FloorShader.js'
+import { createFloorColorNode, grassPalette } from '../TSL/FloorShader.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
@@ -48,6 +48,13 @@ const FOREIGN_MESH_NAMES = ['agua']
 // would poke through the water. Anything under this Y is skipped.
 const GRASS_MIN_WORLD_Y = -0.3
 const SLABS_CHANNELS = ['lum', 'r', 'g', 'b', 'a']
+
+/**
+ * Texels per side of the baked grass palette (see _bakeGrassPalette). Over the
+ * ~110 m floor that is ~5 cm a texel against a palette whose finest variation
+ * is ~45 cm, so filtering it is invisible. 16 MB of VRAM with mipmaps.
+ */
+const GRASS_BAKE_SIZE = 2048
 
 /** Same response as shader `smoothstep(uGrassMaskLow, uGrassMaskHigh, lum)` — CPU-side. */
 function grassMaskBlendCpu(lum, low, high) {
@@ -90,6 +97,7 @@ export default class Floor {
 
         this._diagnoseColorAttributes()
         this._setupMeshes()
+        if (this._bakeGrassPalette()) this._rebuildGrassMaterials()
         this.scene.add(this.root)
 
         if (this.debug?.active) this._setupGUI()
@@ -225,6 +233,7 @@ export default class Floor {
         })
         material.colorNode = createFloorColorNode(this.uniforms, {
             mode: 'floor',
+            bakedGrass: this.bakedGrass || null,
             grassMaskTexture: maskTex,
             slabsTexture: slabsAttribute ? this.slabsTexture : null,
             slabsAttribute: slabsAttribute || 'color',
@@ -254,6 +263,76 @@ export default class Floor {
         // Quality-independent, but only where the real shadow pipeline exists
         // (on Android it is disabled entirely — see Utils/DeviceCaps.js).
         mesh.receiveShadow = REAL_SHADOWS_SUPPORTED
+    }
+
+    /**
+     * Render the grass palette into a texture once, in world XZ, so the floor
+     * reads it with one fetch instead of computing it per pixel.
+     *
+     * The palette is two four-octave fBMs and a colour ramp -- 32 texture
+     * reads a pixel -- on the largest surface on screen, and nothing in it
+     * moves: it depends on world position and on uniforms only the debug panel
+     * touches. Baked here rather than shipped as a file, so it costs no
+     * download and always matches the live uniforms and this load's noise.
+     *
+     * Only the grass. The dirt's voronoi cells are ~20 cm across with thinner
+     * cracks between them; at a bake texel of ~5 cm they would go soft right in
+     * front of the camera, so the dirt stays procedural (and the grass/dirt
+     * branch in FloorShader keeps it off pure-grass pixels anyway).
+     *
+     * Drawn with a full-screen quad, the same way three's post passes write
+     * their targets, so a texel is written and read through the same UV and
+     * there is no orientation to get wrong. Stored sRGB-encoded in 8 bits:
+     * linear 8-bit would band in the dark greens.
+     *
+     * @returns {boolean} whether a bake now exists
+     */
+    _bakeGrassPalette() {
+        const renderer = this.experience.renderer?.instance
+        if (!renderer || this.grassMeshes.length === 0) return false
+
+        const box = new THREE.Box3()
+        for (const mesh of this.grassMeshes) box.expandByObject(mesh)
+        if (box.isEmpty()) return false
+        const pad = 1
+        const minX = box.min.x - pad
+        const minZ = box.min.z - pad
+        const sizeX = box.max.x - box.min.x + pad * 2
+        const sizeZ = box.max.z - box.min.z + pad * 2
+
+        const target = new THREE.RenderTarget(GRASS_BAKE_SIZE, GRASS_BAKE_SIZE, {
+            type: THREE.UnsignedByteType,
+            depthBuffer: false,
+            generateMipmaps: true,
+            minFilter: THREE.LinearMipmapLinearFilter,
+            magFilter: THREE.LinearFilter,
+            wrapS: THREE.ClampToEdgeWrapping,
+            wrapT: THREE.ClampToEdgeWrapping
+        })
+        target.texture.name = 'Floor grass bake'
+
+        const at = vec3(
+            float(minX).add(uv().x.mul(sizeX)),
+            float(0),
+            float(minZ).add(uv().y.mul(sizeZ))
+        )
+        const material = new THREE.MeshBasicNodeMaterial()
+        material.fragmentNode = vec4(sRGBTransferOETF(grassPalette(this.uniforms, at)), 1)
+        const quad = new THREE.QuadMesh(material)
+
+        const state = THREE.RendererUtils.resetRendererState(renderer)
+        renderer.setRenderTarget(target)
+        quad.render(renderer)
+        THREE.RendererUtils.restoreRendererState(renderer, state)
+        material.dispose()
+
+        this.bakedGrass?.texture?.dispose?.()
+        this.bakedGrass = {
+            texture: target.texture,
+            origin: uniform(new THREE.Vector2(minX, minZ)),
+            invSize: uniform(new THREE.Vector2(1 / sizeX, 1 / sizeZ))
+        }
+        return true
     }
 
     /** Re-create the grass-floor material with the current slabs config. */

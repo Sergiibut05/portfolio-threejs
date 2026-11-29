@@ -26,7 +26,7 @@ import {
     positionWorld, vertexStage,
     sin, floor, fract,
     smoothstep, clamp, mix, dot,
-    min, max, sqrt, If
+    min, max, sqrt, If, sRGBTransferEOTF
 } from 'three/tsl'
 import { fbm, colorRamp } from './NoiseNodes.js'
 
@@ -105,9 +105,15 @@ const voronoiDistToEdge = Fn(([p]) => {
 })
 
 // ── Reusable nodes ─────────────────────────────────────────────────────────
-const grassPalette = (uniforms) => {
+/**
+ * The procedural grass colour at a world position.
+ *
+ * `wp` defaults to the fragment's own position; the floor's bake passes the
+ * position a texel of the bake texture stands for instead -- see
+ * Floor._bakeGrassPalette.
+ */
+export const grassPalette = (uniforms, wp = vertexStage(positionWorld)) => {
     const { uScale, uGrassMicroScale } = uniforms
-    const wp = vertexStage(positionWorld)
     return Fn(() => {
         // 1. World-space UVs (planar mapping on XZ)
         const grassP = wp.mul(uScale).xz
@@ -189,6 +195,21 @@ export function createFloorColorNode(uniforms, options = {}) {
     const grassMaskTexture = options.grassMaskTexture || null
     const slabsTexture = options.slabsTexture || null
     const debugSlabsMask = options.debugSlabsMask === true
+    // { texture, origin: uniform(vec2), invSize: uniform(vec2) } -- the grass
+    // palette baked to a texture in world XZ. See Floor._bakeGrassPalette.
+    const bakedGrass = options.bakedGrass || null
+
+    // Pure grass: one fetch from the bake instead of two four-octave fBMs
+    // (32 texture reads) and a colour ramp, on the largest surface on screen.
+    // Stored sRGB-encoded in 8 bits so the dark greens do not band, hence the
+    // decode. The palette varies over half a metre at its finest and a bake
+    // texel is a few centimetres, so filtering it loses nothing visible.
+    //
+    // Sampled ONCE, before the grass/dirt branch, by the floor below. The
+    // bake has mipmaps, and a mipmapped sample needs derivatives, which are
+    // only defined in uniform control flow -- Firefox's WGSL enforces that.
+    let bakedSample = null
+    const grassAt = () => bakedSample ?? grassPalette(uniforms)
 
     return Fn(() => {
         if (mode === 'grass') {
@@ -214,6 +235,12 @@ export function createFloorColorNode(uniforms, options = {}) {
         }
         grassMask = grassMask.toVar()
 
+        if (bakedGrass) {
+            const wp = vertexStage(positionWorld)
+            const bakeUv = wp.xz.sub(bakedGrass.origin).mul(bakedGrass.invSize)
+            bakedSample = sRGBTransferEOTF(textureNode(bakedGrass.texture, bakeUv).rgb).toVar()
+        }
+
         // Only the palette a pixel actually shows.
         //
         // Both used to be computed everywhere and blended by the mask -- two
@@ -227,11 +254,11 @@ export function createFloorColorNode(uniforms, options = {}) {
         // well.
         const baseColor = vec3(0.0).toVar()
         If(grassMask.greaterThanEqual(1.0), () => {
-            baseColor.assign(grassPalette(uniforms))
+            baseColor.assign(grassAt())
         }).ElseIf(grassMask.lessThanEqual(0.0), () => {
             baseColor.assign(dirtPalette(uniforms))
         }).Else(() => {
-            baseColor.assign(mix(dirtPalette(uniforms), grassPalette(uniforms), grassMask))
+            baseColor.assign(mix(dirtPalette(uniforms), grassAt(), grassMask))
         })
 
         // Slabs overlay — multiply by tiled slabs pattern where attribute > threshold.
