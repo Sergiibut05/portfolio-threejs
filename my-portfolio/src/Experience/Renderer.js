@@ -14,6 +14,7 @@ import { ssao } from './World/TSL/vendor/SSAONode.js'
 import { AO_MASK, AO_NORMAL, sweepDepthlessFromAO } from './World/aoMask.js'
 import Experience from './Experience.js'
 import DynamicResolution from './Utils/DynamicResolution.js'
+import StatsOverlay from './Utils/StatsOverlay.js'
 
 /**
  * Layer for additive effects that must NOT act as outline occluders.
@@ -101,6 +102,9 @@ export default class Renderer {
         // when it can -- see Utils/DynamicResolution.js.
         this._dynRes = new DynamicResolution(this.quality)
         this._dynResFrom = null
+
+        // `#stats`: whole-frame draws, triangles and timing on screen.
+        this._stats = StatsOverlay.requested ? new StatsOverlay() : null
 
         
 // Outline tuning (see _buildPostProcessingPipeline). Uniform-driven so
@@ -868,7 +872,21 @@ export default class Renderer {
         if (this.renderPipeline) {
             // One fresh composite per frame -- see compositedTex.
             if (this._compositedTex) this._compositedTex.textureNeedsUpdate = true
+            // The counters normally reset on every render() call, and a frame
+            // here is dozens of them (shadow, scene, every post pass). For the
+            // overlay they are reset once a frame instead, so they add up.
+            const info = this.instance.info
+            if (this._stats) { info.autoReset = false; info.reset() }
             this.renderPipeline.render()
+            if (this._stats) {
+                this._stats.update({
+                    draws: info.render.drawCalls,
+                    triangles: info.render.triangles,
+                    frameMs: this.experience.time.deltaSmooth,
+                    scale: this.quality.renderScale,
+                    pixelRatio: this.instance.getPixelRatio()
+                })
+            }
         }
     }
 }
