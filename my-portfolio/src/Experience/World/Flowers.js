@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import {
     Fn, float, vec3, vec4, attribute, uniform, uv, texture,
-    positionLocal, sin, cos, length, smoothstep, clamp, mix, step,
+    positionLocal, positionGeometry, sin, cos, length, smoothstep, clamp, mix, step,
     If, Discard
 } from 'three/tsl'
 import Experience from '../Experience.js'
@@ -164,12 +164,16 @@ export default class Flowers {
 
         const topY = this._topY
 
+        // positionLocal is ALREADY instanced here (three r187 applies the
+        // instance matrix before positionNode): the height has to come from
+        // the raw geometry, and the collapse has to scale toward each
+        // flower's root, not toward the world origin.
         const posNode = Fn(() => {
             const pos = positionLocal.toVar()
             const aSeed = attribute('aSeed', 'float')
             const aWorld = attribute('aInstanceWorldPos', 'vec3')
 
-            const h = clamp(positionLocal.y.div(topY), 0.0, 1.0)
+            const h = clamp(positionGeometry.y.div(topY), 0.0, 1.0)
             const wx = aWorld.x.add(aSeed.mul(6.28))
             const wz = aWorld.z.add(aSeed.mul(2.72))
             const t = this.uTime.mul(this.uWindSpeed)
@@ -181,9 +185,8 @@ export default class Flowers {
 
             const viewDist = length(aWorld.xz.sub(this.uCharacterPosition.xz))
             const viewFade = smoothstep(this.uViewRadius, this.uViewRadius.sub(this.uViewFadeBand), viewDist)
-            pos.mulAssign(viewFade)
 
-            return pos
+            return aWorld.add(pos.sub(aWorld).mul(viewFade))
         })()
 
         const colorNode = Fn(() => {

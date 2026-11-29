@@ -315,7 +315,7 @@ const collider = ColliderDesc.trimesh(vertices, indices);
 - `RenderPipeline` solo recompila si `needsUpdate = true`; asignar `outputNode` no basta (`_buildPostProcessingPipeline` ya lo marca).
 - `RTTNode`/`convertToTexture` se re-renderizan en **cada** `renderer.render()` que los usa, y `FRAME` no lo evita (el contador de frame avanza en cada render anidado). Para una vez por frame: `autoUpdate = false` + `textureNeedsUpdate = true` a mano.
 - `DenoiseNode` es un nodo en línea, no un pase: se recalcula en cada shader que lo samplee.
-- En `positionNode` de un InstancedMesh, `positionLocal` es el de la geometría (antes de la instancia) y la instancia se aplica después. Grass y Foliage dependen de ello.
+- En `positionNode` de un InstancedMesh, desde **r187** `positionLocal` llega YA instanciado (en r183 llegaba sin la instancia). Grass, Flowers y Foliage trabajan en espacio mundo respecto a la raíz/centro de cada instancia (`aInstanceWorldPos`, `aFoliageCenter`); la altura local sale de `positionGeometry`. Valida cualquier cambio así moviendo la cámara, no con capturas fijas.
 - Los transparentes `DoubleSide` se dibujan dos veces salvo `forceSinglePass = true`.
 - El pase de sombra hereda `map.a`, `colorNode.a`, `castShadowNode` y `maskShadowNode`, **no** `opacityNode`.
 - En Firefox three no desactiva la uniformidad de derivadas de WGSL: dentro de ramas por píxel hay que samplear con `.level(0)`.

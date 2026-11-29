@@ -242,13 +242,13 @@ export default class Foliage {
         // upload, and it holds for any camera, including the ones the
         // minigames swing around.
         //
-        // positionLocal here is the cluster's own geometry, centred on its
-        // origin, and the instance matrix (position and size) is applied to
-        // whatever this returns -- the same convention Grass relies on. So
-        // the turn is about the local origin; the world centre is only needed
-        // to know which way the camera is. The normal turns with it: the
-        // colour above reads normalWorld to split the crown into its lit and
-        // shaded tones.
+        // Since three r187 the instance matrix is applied BEFORE positionNode,
+        // so positionLocal arrives already placed in the world (this mesh sits
+        // at the origin). The turn is therefore about the instance's own
+        // centre: rotating about the local origin -- which is what r183 wanted
+        // -- swung every crown around the world origin as the camera moved.
+        // The normal turns with it: the colour above reads normalWorld to
+        // split the crown into its lit and shaded tones.
         const center = attribute('aFoliageCenter', 'vec3')
         this.material.instance.positionNode = Fn(() => {
             // sin and cos of atan2(dx, dz), straight from the normalised
@@ -257,12 +257,12 @@ export default class Foliage {
             const dir = d.div(max(d.length(), float(1e-4)))
             const s = dir.x
             const c = dir.y
-            const p = positionLocal
+            const p = positionLocal.sub(center)
             const n = normalLocal
             normalLocal.assign(vec3(
                 n.x.mul(c).add(n.z.mul(s)), n.y, n.z.mul(c).sub(n.x.mul(s))))
             return vec3(
-                p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s)))
+                p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s))).add(center)
         })()
         this.material.instance.opacityNode = smoothstep(0.0, 0.03, alphaNode)
         this.material.instance.alphaTestNode = uniform(0.5)

@@ -156,6 +156,10 @@ export default class Grass {
         this.uGrassViewFadeBand = uniform(this.viewFadeBand)
 
         // ─── VERTEX SHADER ───────────────────────────────────────────────────
+        // positionLocal is ALREADY instanced here (three r187 applies the
+        // instance matrix before positionNode), so this works in world space:
+        // the offsets below are world-space, and the collapse scales each
+        // blade toward its own root rather than toward the world origin.
         const posNode = Fn(() => {
             const pos = positionLocal.toVar()
             const uvCoord = uv()
@@ -190,9 +194,8 @@ export default class Grass {
             // View distance — collapse blades beyond radius (degenerate → GPU skips fragments)
             const viewDist = length(aInstanceWorldPos.xz.sub(this.uViewCenter.xz))
             const viewFade = smoothstep(this.uGrassViewRadius, this.uGrassViewRadius.sub(this.uGrassViewFadeBand), viewDist)
-            pos.mulAssign(viewFade)
 
-            return pos
+            return aInstanceWorldPos.add(pos.sub(aInstanceWorldPos).mul(viewFade))
         })()
 
         // ─── FRAGMENT SHADER ─────────────────────────────────────────────────
