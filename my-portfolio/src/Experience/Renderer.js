@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import {
     pass, uniform, float, screenUV, screenSize, mix, smoothstep, abs,
     vec2, vec3, vec4, max, length, luminance, renderOutput, mrt, output,
-    normalView, directionToColor, colorToDirection, sample, convertToTexture
+    normalView, packNormalToRGB, unpackRGBToNormal, sample, convertToTexture
 } from 'three/tsl'
 import { outline } from 'three/examples/jsm/tsl/display/OutlineNode.js'
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js'
@@ -10,7 +10,7 @@ import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js'
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js'
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js'
 import { denoise } from 'three/examples/jsm/tsl/display/DenoiseNode.js'
-import { ssao } from './World/TSL/vendor/SSAONode.js'
+import { ssao } from 'three/examples/jsm/tsl/display/SSAONode.js'
 import { AO_MASK, AO_NORMAL, sweepDepthlessFromAO } from './World/aoMask.js'
 import Experience from './Experience.js'
 import DynamicResolution from './Utils/DynamicResolution.js'
@@ -375,7 +375,7 @@ export default class Renderer {
             // Alpha 1 so an opaque surface actually writes it; the depth-less
             // ones override with alpha 0 and leave the surface behind intact.
             // Packed into 0..1 -- see the attachment types just below.
-            [AO_NORMAL]: vec4(directionToColor(normalView), 1),
+            [AO_NORMAL]: vec4(packNormalToRGB(normalView), 1),
         })
         sceneMRT.setBlendMode(AO_MASK, { blending: THREE.MaterialBlending })
         sceneMRT.setBlendMode(AO_NORMAL, { blending: THREE.MaterialBlending })
@@ -388,7 +388,7 @@ export default class Renderer {
         // width is bandwidth paid on every pixel the scene touches: two RGBA16F
         // targets are 16 bytes a pixel on top of the colour, these are 8. A
         // 0..1 mask loses nothing at 8 bits, and normals packed with
-        // directionToColor are what three's own GTAO examples feed it. Kept
+        // packNormalToRGB are what three's own GTAO examples feed it. Kept
         // RGBA rather than single-channel: the attachments blend by their
         // alpha (that is how the depth-less effects abstain, see aoMask.js),
         // and a target without alpha has nothing to blend by.
@@ -433,7 +433,7 @@ export default class Renderer {
             // its normals through `.sample(uv)`, so unpacking there serves all
             // three of them.
             const packedNormal = scenePass.getTextureNode(AO_NORMAL)
-            const normalTexture = sample((uvNode) => colorToDirection(packedNormal.sample(uvNode).rgb))
+            const normalTexture = sample((uvNode) => unpackRGBToNormal(packedNormal.sample(uvNode).rgb))
             this._normalCache = normalTexture
 
             // Two algorithms, one switch. Kept side by side rather than

@@ -1,4 +1,4 @@
-import { mrt, float, vec4, normalView, directionToColor } from 'three/tsl'
+import { mrt, float, vec4, normalView, packNormalToRGB } from 'three/tsl'
 
 /**
  * Letting a surface opt OUT of ambient occlusion.
@@ -174,7 +174,7 @@ export function withAOMask(colorNode, { writesDepth = true, receivesAO = 1 } = {
         // Packed into 0..1, exactly as the scene pass packs it: the attachment
         // is 8-bit unsigned (see Renderer.js) and a signed normal would clamp.
         [AO_NORMAL]: writesDepth
-            ? vec4(directionToColor(normalView), 1)
+            ? vec4(packNormalToRGB(normalView), 1)
             : vec4(0, 0, 0, 0),
     })
 }
