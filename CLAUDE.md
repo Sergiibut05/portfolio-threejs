@@ -33,9 +33,9 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
    - Emite 'resize' para reescalado de canvas
 
 3. **Quality (src/Experience/Utils/Quality.js)**
-   - Ajusta dinámicamente LOD, resolución, efectos
-   - Adapta rendimiento según FPS
-   - Aplica settings por dispositivo
+   - Dos niveles fijos, Alta (0) y Baja (1): por user agent la primera vez, luego lo que elija el usuario (localStorage)
+   - Los getters deciden sombras, AO, FXAA, tilt-shift, hierba, follaje… Cambiar de nivel en caliente emite 'change' y Renderer reconstruye el pipeline
+   - `pixelRatio` incluye la escala de la resolución dinámica (`Utils/DynamicResolution.js`); `devicePixelRatio` es el del dispositivo (decide FXAA)
 
 4. **Resources (src/Experience/Utils/Resources.js)**
    - Carga asíncrona de modelos glTF (.glb, .gltf)
@@ -43,9 +43,9 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
    - Tracking de progreso para loading bar
 
 5. **Renderer (src/Experience/Renderer.js)**
-   - WebGPURenderer con fallback a WebGLRenderer
-   - Iris transition effect (Animal Crossing style)
-   - Post-processing hooks
+   - WebGPURenderer (three r183; cae solo a su backend WebGL2 si no hay WebGPU)
+   - Pipeline: pase de escena con MRT (color + aoMask + normal) → GTAO + denoise (solo Alta) → outline (solo con selección) → bloom (solo si hay una fuente en pantalla, ver `addBloomSource`) → tilt-shift → grade → FXAA → iris
+   - Resolución dinámica: baja el pixelRatio si la mediana del frame pasa de 45 fps y lo recupera cuando puede
 
 6. **Camera (src/Experience/Camera.js)**
    - PerspectiveCamera con controles
@@ -138,42 +138,33 @@ this.sizes.on('resize', () => this.resize());
 
 ### Direct Reference Pattern
 ```javascript
-const experience = window.experience;
-experience.scene.add(mesh);
-experience.renderer.setIrisTransitionSize(0.5);
+// No hay window.experience: el singleton se obtiene construyéndolo.
+import Experience from '../Experience.js'
+const experience = new Experience()   // devuelve la instancia existente
+experience.world.scene.add(mesh)
+experience.renderer.setIrisTransitionSize(0.5)
 ```
 
 ## Estructura de Carpetas
 
+El proyecto vive en `my-portfolio/` (Vite con `root: 'src/'`, assets en `static/`, herramientas de assets en `tools/`).
+
 ```
-src/
+my-portfolio/src/
 ├── script.js                    # Entry point
-├── Experience/
-│   ├── Experience.js            # Singleton orchestrator
-│   ├── Camera.js
-│   ├── Renderer.js
-│   ├── Utils/                   # Core utilities
-│   │   ├── Debug.js
-│   │   ├── Time.js
-│   │   ├── Sizes.js
-│   │   ├── Quality.js
-│   │   ├── Resources.js
-│   │   ├── EventEmitter.js
-│   │   └── MobileControls.js
-│   └── World/                   # Game world systems
-│       ├── World.js             # World orchestrator
-│       ├── Ground.js
-│       ├── Grass.js
-│       ├── Trees.js
-│       ├── Environment.js
-│       ├── Character.js
-│       ├── Physics.js
-│       ├── TSL/                 # Shaders WebGPU
-│       │   ├── WaterShader.js
-│       │   ├── GroundShader.js
-│       │   └── NoiseNodes.js
-│       └── Minigames/
-│           └── FrisbeeMinigame.js
+└── Experience/
+    ├── Experience.js            # Singleton orchestrator
+    ├── Camera.js, Renderer.js, CoverScene.js, Preloader.js, sources.js
+    ├── Utils/                   # Time, Sizes, Quality, DynamicResolution, Resources,
+    │                            # Debug (#debug), StatsOverlay (#stats), AudioManager,
+    │                            # MobileControls, GamepadControls, i18n…
+    └── World/                   # World.js + ~50 sistemas (Character, Grass, Foliage,
+        │                        # Trees, Environment, Fire, minijuegos, HouseInterior…)
+        ├── TSL/                 # FloorShader, GroundShader, StylizedWaterShader,
+        │                        # CloudShader, NoiseNodes
+        ├── scene/               # Floor, StaticPiece, StylizedPropMaterial,
+        │                        # SceneUtils (incl. mergeStaticMeshes)…
+        └── ui/                  # Overview, modales, HeroViewport…
 ```
 
 ## Performance Targets
@@ -232,10 +223,12 @@ material.onBeforeCompile = (shader) => { /* string manipulation */ }
 
 ## Shader Files Reference
 
-- Water shader: `src/Experience/World/TSL/WaterShader.js`
-- Ground shader: `src/Experience/World/TSL/GroundShader.js`
-- Cloud shader: `src/Experience/World/TSL/CloudShader.js`
-- Noise utilities: `src/Experience/World/TSL/NoiseNodes.js`
+- Floor shader: `my-portfolio/src/Experience/World/TSL/FloorShader.js`
+- Water shader: `my-portfolio/src/Experience/World/TSL/StylizedWaterShader.js`
+- Ground shader: `my-portfolio/src/Experience/World/TSL/GroundShader.js`
+- Cloud shader: `my-portfolio/src/Experience/World/TSL/CloudShader.js`
+- Noise utilities: `my-portfolio/src/Experience/World/TSL/NoiseNodes.js`
+- Props estilizados: `my-portfolio/src/Experience/World/scene/StylizedPropMaterial.js`
 
 Always check `llms-full.txt` for complete Three.js examples and API documentation.
 
@@ -314,19 +307,19 @@ const collider = ColliderDesc.trimesh(vertices, indices);
 
 ## Adaptive Quality System
 
-The project uses `Quality.js` to automatically scale:
+- **Nivel** (Alta/Baja) en `Quality.js`: lo elige el user agent o el usuario, nunca los FPS.
+- **Resolución dinámica** en `Utils/DynamicResolution.js`: escalones 1 → 0,8 → 0,65 → 0,55 del pixelRatio del dispositivo (nunca por debajo de 1). Decide con la mediana del frame: baja por debajo de 45 fps y sube por encima de ~57 con retroceso exponencial para no oscilar. Si al llegar al último escalón el frame no ha mejorado un 15 %, el cuello de botella no era la resolución (CPU, o pantalla limitada a 30 Hz): vuelve a resolución completa. Historial: `experience.renderer._dynRes.history`.
 
-```javascript
-if (avgFps < 30) quality.decrease();
-else if (avgFps > 50) quality.increase();
-```
+## Trampas de three r183 aprendidas (medidas, no supuestas)
 
-Settings adjusted:
-1. **Shadow Resolution**: 512px → 256px
-2. **Particle Count**: 100% → 50% → 25%
-3. **LOD Distances**: Increased (objects disappear sooner)
-4. **Bloom**: Off → Quarter resolution → Full
-5. **Canvas Resolution**: Full → 3/4 → 1/2
+- `RenderPipeline` solo recompila si `needsUpdate = true`; asignar `outputNode` no basta (`_buildPostProcessingPipeline` ya lo marca).
+- `RTTNode`/`convertToTexture` se re-renderizan en **cada** `renderer.render()` que los usa, y `FRAME` no lo evita (el contador de frame avanza en cada render anidado). Para una vez por frame: `autoUpdate = false` + `textureNeedsUpdate = true` a mano.
+- `DenoiseNode` es un nodo en línea, no un pase: se recalcula en cada shader que lo samplee.
+- En `positionNode` de un InstancedMesh, `positionLocal` es el de la geometría (antes de la instancia) y la instancia se aplica después. Grass y Foliage dependen de ello.
+- Los transparentes `DoubleSide` se dibujan dos veces salvo `forceSinglePass = true`.
+- El pase de sombra hereda `map.a`, `colorNode.a`, `castShadowNode` y `maskShadowNode`, **no** `opacityNode`.
+- En Firefox three no desactiva la uniformidad de derivadas de WGSL: dentro de ramas por píxel hay que samplear con `.level(0)`.
+- Vite: tras editar módulos, reiniciar el dev server antes de medir; los `?t=` del HMR pueden duplicar el singleton de `Experience`.
 
 ## Performance Targets by Device
 
@@ -357,7 +350,5 @@ document.addEventListener('visibilitychange', () => {
 
 ## Debugging
 
-```javascript
-// Access lil-gui panel from console
-window.experience.debug.ui.open();
-```
+- `#debug`: panel lil-gui (se descarga solo con este hash).
+- `#stats`: overlay con draws, triángulos, ms y resolución del frame completo (todos los pases). Úsalo antes y después de cada cambio de rendimiento, en el dispositivo que importa.
