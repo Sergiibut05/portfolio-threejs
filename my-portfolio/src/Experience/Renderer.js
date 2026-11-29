@@ -13,6 +13,7 @@ import { denoise } from 'three/examples/jsm/tsl/display/DenoiseNode.js'
 import { ssao } from './World/TSL/vendor/SSAONode.js'
 import { AO_MASK, AO_NORMAL, sweepDepthlessFromAO } from './World/aoMask.js'
 import Experience from './Experience.js'
+import DynamicResolution from './Utils/DynamicResolution.js'
 
 /**
  * Layer for additive effects that must NOT act as outline occluders.
@@ -95,6 +96,11 @@ export default class Renderer {
         this.quality = this.experience.quality
 
         this.selectedObjects = []
+
+        // Pixel ratio steps down when the device cannot keep up, and back up
+        // when it can -- see Utils/DynamicResolution.js.
+        this._dynRes = new DynamicResolution(this.quality)
+        this._dynResFrom = null
 
         
 // Outline tuning (see _buildPostProcessingPipeline). Uniform-driven so
@@ -721,6 +727,21 @@ export default class Renderer {
         oc.updateMatrixWorld(true)
     }
 
+    /**
+     * Only once the world is up and settled: the boot screen, the warm-up
+     * compile and the opening iris all produce long frames that say nothing
+     * about how the island itself runs.
+     */
+    _updateDynamicResolution() {
+        if (!this.experience.ready) return
+        const now = performance.now()
+        if (this._dynResFrom === null) this._dynResFrom = now + 8000
+        if (now < this._dynResFrom) return
+        if (!this._dynRes.update(this.experience.time.delta, now)) return
+        this.quality.renderScale = this._dynRes.scale
+        this.instance.setPixelRatio(this.quality.pixelRatio)
+    }
+
     /** See addBloomSource. A handful of sphere tests a frame. */
     _anyBloomSourceVisible() {
         if (bloomSources.size === 0) return true
@@ -811,6 +832,10 @@ export default class Renderer {
             // the ortho box, the bias, the map size. Environment used to do
             // this from its own listener -- see the note on the subscription.
             this.experience.world?.environment?.applyShadowQuality()
+            // A new tier is a new budget: start again from full resolution.
+            this._dynRes.reset()
+            this.quality.renderScale = 1
+            this.instance.setPixelRatio(this.quality.pixelRatio)
             return
         }
 
@@ -838,6 +863,8 @@ export default class Renderer {
 
         this._bloomWanted = this._anyBloomSourceVisible()
         this.uBloomOn.value = this._bloomWanted ? 1 : 0
+
+        this._updateDynamicResolution()
         if (this.renderPipeline) {
             // One fresh composite per frame -- see compositedTex.
             if (this._compositedTex) this._compositedTex.textureNeedsUpdate = true

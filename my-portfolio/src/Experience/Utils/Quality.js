@@ -103,14 +103,32 @@ export default class Quality extends EventEmitter {
      * the edges below 2 for a sliver of that cost.
      */
     get pixelRatio() {
+        // Scaled by DynamicResolution when the device falls behind, but never
+        // below 1 -- see Utils/DynamicResolution.js.
+        const device = this.devicePixelRatio
+        return Math.max(Math.min(device, 1), device * this.renderScale)
+    }
+
+    /** The screen's own density, capped at 2 -- what pixelRatio starts from. */
+    get devicePixelRatio() {
         return Math.min(window.devicePixelRatio || 1, 2)
     }
 
     /**
+     * Fraction of devicePixelRatio actually rendered. 1 unless
+     * DynamicResolution has stepped it down.
+     */
+    renderScale = 1
+
+    /**
      * antialias — only when the pixel ratio is below 2. Retina supersamples.
+     *
+     * The DEVICE's ratio, not the dynamic one: this and `fxaa` decide the
+     * shape of the post pipeline, which is only rebuilt on a quality change,
+     * so they must not flip every time the resolution steps.
      */
     get antialias() {
-        return this.pixelRatio < 2
+        return this.devicePixelRatio < 2
     }
 
     /**
@@ -122,7 +140,7 @@ export default class Quality extends EventEmitter {
      * full-screen dependent-texture-read pass buys nothing you can see. Every
      * phone here is at 2, so this only ever cost them frames.
      */
-    get fxaa() { return this.isHigh && this.pixelRatio < 2 }
+    get fxaa() { return this.isHigh && this.devicePixelRatio < 2 }
 
     /**
      * Ambient occlusion at half resolution.
