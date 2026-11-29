@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import {
     Fn, float, vec2, vec3, uv, time,
@@ -125,6 +126,7 @@ export default class Preloader {
 
         const gltfLoader = new GLTFLoader()
         gltfLoader.setDRACOLoader(draco)
+        gltfLoader.setMeshoptDecoder(MeshoptDecoder)
 
         const ktx2Loader = new KTX2Loader()
         ktx2Loader.setTranscoderPath('/basis/')
@@ -132,7 +134,7 @@ export default class Preloader {
 
         try {
             const [gltf, atlas] = await Promise.all([
-                gltfLoader.loadAsync('/models/human/human-walk-draco.glb'),
+                gltfLoader.loadAsync('/models/human/human-walk-meshopt.glb'),
                 ktx2Loader.loadAsync('/models/human/human-atlas.ktx2')
             ])
 

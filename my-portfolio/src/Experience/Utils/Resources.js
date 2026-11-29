@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import EventEmitter from './EventEmitter.js'
 
@@ -73,6 +74,11 @@ export default class Resources extends EventEmitter {
 
         this.loaders.gltfLoader = new GLTFLoader()
         this.loaders.gltfLoader.setDRACOLoader(this.loaders.dracoLoader)
+        // The character and the dog are Meshopt, not Draco: Draco only
+        // compresses geometry, and most of their bytes are animation clips.
+        // Meshopt packs those too and is built to be gzipped/brotli'd on top
+        // (human-walk: 308 KB -> 128 KB over brotli). The rest is still Draco.
+        this.loaders.gltfLoader.setMeshoptDecoder(MeshoptDecoder)
     }
 
     /**

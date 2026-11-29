@@ -33,7 +33,7 @@ const allSources = [
     {
         name: 'humanModel',
         type: 'gltfModel',
-        path: '/models/human/human-walk-draco.glb'
+        path: '/models/human/human-walk-meshopt.glb'
     },
     {
         // The controls prop by the house. Draco: 25.8 KB -> 5.0 KB.
@@ -515,7 +515,7 @@ const allSources = [
     {
         name: 'dogModel',
         type: 'gltfModel',
-        path: '/models/dog/dog-draco.glb',
+        path: '/models/dog/dog-meshopt.glb',
         priority: 'decorative'
     },
     {
