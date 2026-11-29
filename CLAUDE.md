@@ -39,11 +39,11 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
 
 4. **Resources (src/Experience/Utils/Resources.js)**
    - Carga asíncrona de modelos glTF (.glb, .gltf)
-   - Compresión Draco
+   - Draco para la escena estática; Meshopt para personaje y perro (comprime también las animaciones). Convertir con `npx gltf-transform resample` + `npx gltf-transform meshopt --level high` **desde el `-draco.glb` en uso**: los `.glb` sin comprimir de `static/` no siempre son la versión actual (el de `human/` es un Mixamo antiguo)
    - Tracking de progreso para loading bar
 
 5. **Renderer (src/Experience/Renderer.js)**
-   - WebGPURenderer (three r183; cae solo a su backend WebGL2 si no hay WebGPU)
+   - WebGPURenderer (three r187; cae solo a su backend WebGL2 si no hay WebGPU)
    - Pipeline: pase de escena con MRT (color + aoMask + normal) → GTAO + denoise (solo Alta) → outline (solo con selección) → bloom (solo si hay una fuente en pantalla, ver `addBloomSource`) → tilt-shift → grade → FXAA → iris
    - Resolución dinámica: baja el pixelRatio si la mediana del frame pasa de 45 fps y lo recupera cuando puede
 
@@ -310,7 +310,7 @@ const collider = ColliderDesc.trimesh(vertices, indices);
 - **Nivel** (Alta/Baja) en `Quality.js`: lo elige el user agent o el usuario, nunca los FPS.
 - **Resolución dinámica** en `Utils/DynamicResolution.js`: escalones 1 → 0,8 → 0,65 → 0,55 del pixelRatio del dispositivo (nunca por debajo de 1). Decide con la mediana del frame: baja por debajo de 45 fps y sube por encima de ~57 con retroceso exponencial para no oscilar. Si al llegar al último escalón el frame no ha mejorado un 15 %, el cuello de botella no era la resolución (CPU, o pantalla limitada a 30 Hz): vuelve a resolución completa. Historial: `experience.renderer._dynRes.history`.
 
-## Trampas de three r183 aprendidas (medidas, no supuestas)
+## Trampas de three r183–r187 aprendidas (medidas, no supuestas)
 
 - `RenderPipeline` solo recompila si `needsUpdate = true`; asignar `outputNode` no basta (`_buildPostProcessingPipeline` ya lo marca).
 - `RTTNode`/`convertToTexture` se re-renderizan en **cada** `renderer.render()` que los usa, y `FRAME` no lo evita (el contador de frame avanza en cada render anidado). Para una vez por frame: `autoUpdate = false` + `textureNeedsUpdate = true` a mano.
