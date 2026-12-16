@@ -129,6 +129,8 @@ export default class Renderer {
         this.uVignetteStart = uniform(0.55) // where it begins, in screen radii
         this.uSaturation = uniform(1.07)    // pastel palette, so barely any
         this.uContrast = uniform(1.05)
+        // 1 = the sky skips the tilt-shift so the stars stay crisp.
+        this.uSkySharp = uniform(1.0)
 
         // -- Ambient occlusion (high only) --
         //
@@ -236,6 +238,7 @@ export default class Renderer {
             g.add(this.uVignetteStart, 'value', 0.1, 1.2, 0.01).name('Viñeta · inicio')
             g.add(this.uSaturation, 'value', 0.5, 1.6, 0.01).name('Saturación')
             g.add(this.uContrast, 'value', 0.7, 1.4, 0.01).name('Contraste')
+            g.add(this.uSkySharp, 'value', 0, 1, 0.01).name('Cielo sin tilt-shift')
 
             const a = this.experience.debug.ui.addFolder('Oclusion ambiental')
             a.close()
@@ -638,7 +641,16 @@ export default class Renderer {
 
         const centerY = float(0.5)
         const distFromCenter = abs(screenUV.y.sub(centerY))
-        const blurFactor = smoothstep(0.15, 0.45, distFromCenter)
+        // The sky is left out of the tilt-shift. It is a "lens" effect for the
+        // island, and the sky is where the stars live: blurred, the night's
+        // little ✦ and five-pointed stars came out as soft round smudges in
+        // exactly the top band where the sky is. Nothing writes depth there
+        // (the dome is depth-less and pinned to the far plane), so the depth
+        // buffer still holds its clear value of 1.0 -- one extra read per
+        // pixel, no pass. uSkySharp at 0 restores the old behaviour.
+        const skyPixel = scenePass.getTextureNode('depth').r.greaterThanEqual(1.0)
+            .select(this.uSkySharp, float(0.0))
+        const blurFactor = smoothstep(0.15, 0.45, distFromCenter).mul(skyPixel.oneMinus())
 
         let finalOutput = mix(compositedTex, blurredScene, blurFactor)
 
