@@ -167,12 +167,12 @@ export default class Grass {
         // Tuft colour. The base shade is the floor's own uniform -- the same
         // object -- so tuft base and ground cannot drift apart.
         this.uBaseShade = this.floorUniforms?.uGrassGroundShade ?? uniform(0.86)
-        this.uTipLift = uniform(1.04)
+        this.uTipLift = uniform(1.03)
         // Only the bottom of a tuft shades toward the ground. A gradient over
         // the whole height turns every row of tufts into a dark-to-light
         // stripe.
         this.uShadeHeight = uniform(0.4)
-        this.uTuftVariation = uniform(0.06)
+        this.uTuftVariation = uniform(0.03)
         this.uAoAmount = uniform(0.35)
 
         // The player's feet press the tufts down.

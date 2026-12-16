@@ -924,18 +924,20 @@ export function createDefaultFloorUniforms() {
         // Lawn palette (Petit Planet): three flat greens in soft blotches --
         // see grassPalette in FloorShader.js. Shared with Grass.js (the tufts
         // sample the same bake) and GrassBorders.
-        uScale: uniform(0.16),
-        uGrassColor0: uniform(new THREE.Color(0x3d6c42)),   // deep
-        uGrassColor1: uniform(new THREE.Color(0x4c8150)),   // mid
-        uGrassColor2: uniform(new THREE.Color(0x5c9a5e)),   // light
+        uScale: uniform(0.38),
+        uGrassColor0: uniform(new THREE.Color(0x3f8f3a)),   // deep
+        uGrassColor1: uniform(new THREE.Color(0x58ab44)),   // mid
+        uGrassColor2: uniform(new THREE.Color(0x76c452)),   // light
         uGrassRampStop1: uniform(-0.12),
         uGrassRampStop2: uniform(0.22),
         uGrassEdge: uniform(0.025),
         uGrassWarp: uniform(0.9),
-        uGrassScallopScale: uniform(2.6),
+        uGrassScallopScale: uniform(4.5),
         uGrassScallopAmp: uniform(0.05),
-        // The ground between the tufts: the tone, this much darker.
-        uGrassGroundShade: uniform(0.92),
+        // The ground between the tufts and the base of every tuft: 1 = the
+        // tone itself, so ground and grass are one colour and only the tufted
+        // borders between tones (and the shadows) show the tufts.
+        uGrassGroundShade: uniform(1.0),
 
         // Dirt / sand palette
         uSandColor1: uniform(new THREE.Color(0.791, 0.352, 0.122)),
