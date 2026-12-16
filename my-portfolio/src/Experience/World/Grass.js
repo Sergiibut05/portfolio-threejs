@@ -158,6 +158,11 @@ export default class Grass {
         // the same rounded puff from any pitch; upright, a camera looking
         // down sees slivers.
         this.uLean = uniform(1.0)
+        // The steeper the camera looks down, the further apart the rows of
+        // tufts land on screen; tufts grow along their (camera-facing) up to
+        // keep the lawn closed. 1 at the follow camera's pitch.
+        this.uPitchBoost = uniform(1)
+        this.pitchBoostMax = 0.7
 
         // Tuft colour. The base shade is the floor's own uniform -- the same
         // object -- so tuft base and ground cannot drift apart.
@@ -246,7 +251,7 @@ export default class Grass {
             const squash = mix(float(1).sub(this.uSquashAmount), float(1), smoothstep(0.1, this.uSquashRadius, toChar))
 
             const W = this.uTuftWidth.mul(r1.z.mul(0.45).add(0.8)).mul(far.mul(this.uThinGrow).add(1))
-            const H = this.uTuftHeight.mul(r1.w.mul(0.5).add(0.75)).mul(squash)
+            const H = this.uTuftHeight.mul(r1.w.mul(0.5).add(0.75)).mul(squash).mul(this.uPitchBoost)
 
             const root = vec3(rootXZ.x, groundY.sub(0.015), rootXZ.y)
             const gx = positionGeometry.x
@@ -363,6 +368,14 @@ export default class Grass {
         console.log(`🌿 Grass: ${this.gridSize}² = ${this.count} tufts, cell ${this.cellSize} m, radius ${this.viewRadius} m`)
     }
 
+    applyQuality(q) {
+        this.cellSize = q.grassCellSize
+        this.viewRadius = q.grassViewRadius
+        this.viewAhead = q.grassViewAhead
+        this.cullAspectX = q.isLow ? 1.8 : 1.0
+        this._resize()
+    }
+
     /** Resize the window after radius / cell changes. */
     _resize() {
         this.uGrid.value = this.gridSize
@@ -402,6 +415,10 @@ export default class Grass {
 
         this.uCamRight.value.set(e[0], e[1], e[2])
         this.uCamUp.value.set(e[4], e[5], e[6])
+        // Column 2 of the camera matrix is its +Z, so e[9] = -forward.y =
+        // sin(pitch down). The follow camera sits near 0.33.
+        const down = THREE.MathUtils.clamp((e[9] - 0.35) / 0.55, 0, 1)
+        this.uPitchBoost.value = 1 + down * this.pitchBoostMax
 
         this.uCullEnabled.value = this.enableCharacterCulling ? 1 : 0
         this.uCullAspectX.value = this.cullAspectX
@@ -432,6 +449,7 @@ export default class Grass {
         tuft.add(this.uLobeRadius, 'value', 0.15, 0.8, 0.01).name('Radio de los lóbulos')
         tuft.add(this.uLobeDrop, 'value', 0, 0.8, 0.01).name('Desnivel de los lóbulos')
         tuft.add(this.uLean, 'value', 0, 1, 0.01).name('Inclinación hacia cámara')
+        tuft.add(this, 'pitchBoostMax', 0, 3, 0.05).name('Crecen al mirar desde arriba')
         tuft.add(this.uTipLift, 'value', 0.8, 1.4, 0.01).name('Punta más clara')
         tuft.add(this.uShadeHeight, 'value', 0.05, 1, 0.01).name('Altura de la sombra')
         tuft.add(this.uTuftVariation, 'value', 0, 0.3, 0.005).name('Variación por mata')

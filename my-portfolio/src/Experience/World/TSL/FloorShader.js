@@ -2,7 +2,8 @@
  * Floor Shader – TSL
  *
  * Replica del material híbrido de Blender que mezcla:
- *   1. **Grass** (color ramp procedural sobre fbm + AO/sun micro-detail)
+ *   1. **Grass** (tres verdes planos en manchas sobre fbm, estilo Petit Planet;
+ *      horneado por Floor y compartido con las matas de Grass.js)
  *   2. **Dirt / sand** (Voronoi estilizado, mismos colores que GroundShader)
  *   3. **Slabs overlay** (textura tileada de baldosas modulando en multiply)
  *

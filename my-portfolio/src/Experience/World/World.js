@@ -275,6 +275,9 @@ export default class World {
             viewAhead: q.grassViewAhead,
             cullAspectX: q.isLow ? 1.8 : 1.0
         })
+        // A quality switch resizes the tuft grid in place: same draw, a
+        // different instance count, nothing to recompile.
+        q.on('change', () => this.grass?.applyQuality(q))
     }
 
     setupMeadowDecor() {
