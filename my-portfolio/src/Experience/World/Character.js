@@ -144,7 +144,57 @@ export default class Character {
         // walking; leaving it at 2.8 while walking went to 1.65 would have cut
         // that to 1.70 and made holding shift feel like it barely did anything.
         this.runSpeed = 3.1
+        // Facing on the beach court only (exponential, per second). Free
+        // roaming turns through the spring below instead.
         this.rotationSpeed = 12.0
+
+        // ── Locomotion feel (free roaming) ──
+        //
+        // Speed is no longer a switch. It used to be 0 or walkSpeed from one
+        // frame to the next, and the facing turned with an exponential whose
+        // angular velocity is at its MAXIMUM on the first frame -- so every
+        // start, stop and change of direction was a step in velocity, which
+        // is exactly what reads as "game from a tutorial".
+        //
+        // Now: the character moves along the way it FACES (so a change of
+        // direction draws an arc instead of snapping the velocity vector), the
+        // facing is a critically damped spring (angular velocity ramps up and
+        // settles, it never jumps), and the target speed is scaled down by how
+        // far the facing still is from where the stick points -- so from a
+        // standstill a big turn happens mostly on the spot before he sets off,
+        // and a 180° at a run brakes, pivots and goes, instead of moonwalking.
+        //
+        // Times are to ~95% of the way there (three time constants).
+        this.accelTime = 0.22        // standstill → target speed
+        this.decelTime = 0.16        // target speed → standstill
+        this.brakeTime = 0.1         // …when the stop is to turn round (U-turn)
+        this.turnTimeIdle = 0.085    // facing spring smooth time, standing
+        this.turnTimeRun = 0.15      // …and at full run (wider arcs)
+        this.maxTurnRate = 14        // rad/s cap on the facing spring
+        this.alignFullDeg = 50       // facing within this of the input → full speed
+        this.alignZeroDeg = 125      // facing this far off → no forward speed (turn on the spot)
+        // Analog sticks: below this deflection the target speed scales down;
+        // minAnalogSpeed is the fraction of walk the smallest tilt gives.
+        this.analogFull = 0.85
+        this.minAnalogSpeed = 0.22
+        // Lean into turns (roll) and into acceleration (pitch), on the MODEL
+        // only -- the capsule never tilts. Radians; kept small on purpose.
+        this.leanGain = 0.012        // roll per (rad/s of turn × m/s of speed)
+        this.maxLean = 0.13
+        this.accelLeanGain = 0.0035  // pitch per m/s² of acceleration
+        this.maxAccelLean = 0.07
+        this.leanSmoothing = 0.09    // s, time constant of both
+
+        // Live locomotion state (read by the camera and the tests).
+        this.speed = 0               // requested planar speed, m/s
+        this.groundSpeed = 0         // what the controller actually let him move, smoothed
+        this.yawRate = 0             // rad/s of the facing, measured
+        this._yawVel = 0             // facing spring velocity
+        this._lastYaw = null         // detects someone else writing the facing
+        this._lean = 0
+        this._accelLean = 0
+        this._prevSpeed = 0
+        this._stillTimer = 0
 
         // How fast the ground goes by in each locomotion clip, at timeScale 1.
         //
@@ -404,7 +454,15 @@ export default class Character {
         if (!newAction) return
         if (newAction === this.activeAction) { this.state = newState; return }
 
-        const fade = newState === 'resting' ? 0.4 : 0.25
+        // Walk and run are the same gait at two speeds and the speed now ramps
+        // between them, so that seam gets a longer blend; leaving for idle is
+        // a touch quicker so the feet are planted by the time he stops.
+        const from = this.state
+        const gaitSwap = (from === 'walking' && newState === 'running')
+            || (from === 'running' && newState === 'walking')
+        const fade = newState === 'resting' ? 0.4
+            : gaitSwap ? 0.3
+            : newState === 'idle' ? 0.22 : 0.2
         // play() because 'rest' is no longer running from boot -- see
         // setAnimation(). Harmless on the looping clips, which already are.
         newAction.reset().play()
@@ -828,6 +886,21 @@ export default class Character {
         this.previousPosition.copy(this.position)
         this._strideAcc = 0
         this._strideFresh = true
+        this._resetLocomotion()
+    }
+
+    /**
+     * Forget all momentum: speed, the facing spring and the lean. For anything
+     * that puts him somewhere or holds him still from outside (teleports,
+     * locks), so he does not come out of it still carrying the old run.
+     */
+    _resetLocomotion() {
+        this.speed = 0
+        this.groundSpeed = 0
+        this.yawRate = 0
+        this._yawVel = 0
+        this._lastYaw = null
+        this._prevSpeed = 0
     }
 
     // ─── Throw animation ─────────────────────────────────────────────────
@@ -879,12 +952,21 @@ export default class Character {
     /**
      * Playback speed that makes the feet match the ground, for a state.
      *
+     * From the speed he is ACTUALLY covering ground at (`_animSpeed`), every
+     * frame -- not from walkSpeed. Now that speed ramps, a clip played at the
+     * nominal rate would skate through every start and stop.
+     *
+     * The floors are where honesty stops paying: below them a cycle slowed in
+     * proportion looks like slow motion rather than walking slowly, and the
+     * weight of the clip is still fading in anyway.
+     *
      * @param {string} state  'walking' | 'running' | anything else
      * @returns {number} timeScale for that state's clip
      */
     _locomotionScale(state) {
-        if (state === 'walking') return this.walkSpeed / this.walkStrideSpeed
-        if (state === 'running') return this.runSpeed / this.runStrideSpeed
+        const v = this._animSpeed ?? 0
+        if (state === 'walking') return THREE.MathUtils.clamp(v / this.walkStrideSpeed, 0.4, 2.2)
+        if (state === 'running') return THREE.MathUtils.clamp(v / this.runStrideSpeed, 0.6, 1.7)
         return 1
     }
 
@@ -905,33 +987,71 @@ export default class Character {
         return true
     }
 
-    _updateState(deltaTime, isMoving) {
+    /** Sprint held on any device. */
+    _readSprint() {
         const mobileActions = this.experience.mobileControls?.getActions()
         const padActions = this.experience.gamepad?.getActions()
         this.isSprinting = this.keys.shift ||
             (mobileActions?.button1 ?? false) || (padActions?.button1 ?? false)
+    }
 
-        if (this.state === 'running') this.runDuration += deltaTime
+    /**
+     * Pick the clip from what he is doing, not from which keys are down.
+     *
+     * The gait (walk or run) follows the speed being ASKED for, so holding
+     * sprint goes straight into the run instead of flashing a walk for the
+     * tenth of a second the speed takes to cross over. Whether he is moving at
+     * all follows the speed he is actually MAKING: pushing into a wall leaves
+     * him standing there instead of marching on the spot, and a stop lets the
+     * deceleration play out on the walk before idle takes over.
+     *
+     * @param {number} dt
+     * @param {boolean} hasInput  a direction is being held
+     * @param {number} intentSpeed  speed the input asks for, before turning
+     */
+    _updateState(dt, hasInput, intentSpeed) {
+        if (this.state === 'running') this.runDuration += dt
 
-        // Allow interrupting rest by moving
+        const s = this.groundSpeed
+        const runSwitch = (this.walkSpeed + this.runSpeed) * 0.5
+        const turning = Math.abs(this.yawRate) > 1.2
+
+        let want
+        if (hasInput) {
+            const going = s > 0.08 || this.speed > 0.05 || turning
+            if (going) {
+                this._stillTimer = 0
+                // Hysteresis so a stick hovering at the switch does not flicker.
+                const run = intentSpeed > runSwitch + (this.state === 'running' ? -0.2 : 0.05)
+                want = run ? 'running' : 'walking'
+            } else {
+                // Held into a wall. Give it a moment before giving up on the
+                // walk, or contact noise flickers the two.
+                this._stillTimer += dt
+                want = this._stillTimer > 0.15 ? 'stopped' : this.state
+            }
+        } else if (s > 0.3 || this.speed > 0.3) {
+            want = this.state === 'running' && s > runSwitch - 0.2 ? 'running' : 'walking'
+            if (this.state === 'idle' || this.state === 'resting') want = this.state
+        } else {
+            want = 'stopped'
+        }
+
         if (this.state === 'resting') {
-            if (isMoving) this._transitionTo(this.isSprinting ? 'running' : 'walking')
+            // Moving interrupts the rest; nothing else does.
+            if (hasInput && want !== 'stopped') this._transitionTo(want)
             return
         }
 
-        if (isMoving) {
-            if (this.isSprinting) {
-                if (this.state !== 'running') this._transitionTo('running')
-            } else {
-                if (this.state !== 'walking') this._transitionTo('walking')
-            }
-        } else {
+        if (want === 'stopped') {
             if (this.runDuration >= this.restAfterRunThreshold) {
                 this._transitionTo('resting')
             } else if (this.state !== 'idle') {
                 this._transitionTo('idle')
             }
             this.runDuration = 0
+        } else if (want !== this.state) {
+            this._transitionTo(want)
         }
     }
 
@@ -1059,6 +1179,10 @@ export default class Character {
             if (this.state === 'walking' || this.state === 'running') {
                 this._transitionTo('idle')
             }
+            // And no momentum survives the lock: unlocked after a sit or a
+            // throw, he starts from a standstill facing wherever he was put.
+            this._resetLocomotion()
+            this._updateLean(dt)
 
             this.idleTime = 0
             this._updateBlinking(dt)
@@ -1094,15 +1218,61 @@ export default class Character {
         if (this.planarLock) {
             dir.z = 0
             dir.x *= (this.planarLock.inputSign ?? 1)
+        } else {
+            // Orbit camera: "up" is away from the camera, wherever it is. The
+            // camera answers null in every other mode, which leaves the input
+            // in world space exactly as it always was (camera on +Z, so up is
+            // −Z and right is +X).
+            const camYaw = this.experience.camera?.getInputYaw?.()
+            if (camYaw != null && camYaw !== 0) {
+                const c = Math.cos(camYaw), s = Math.sin(camYaw)
+                const x = dir.x, z = dir.z
+                dir.x = x * c + z * s
+                dir.z = -x * s + z * c
+            }
         }
 
-        const isMoving = dir.lengthSq() > 0.0001
+        // Deflection, 0..1. Keys (and diagonals) are always full; a stick
+        // tilted part of the way asks for part of the speed. nipplejs reports
+        // force past 1 when the thumb leaves the rim, hence the clamp.
+        const inputMag = Math.min(1, Math.hypot(dir.x, dir.z))
+        const isMoving = inputMag > 0.01
+        if (isMoving) dir.divideScalar(Math.hypot(dir.x, dir.z))
+
+        this._readSprint()
+        const baseSpeed = this.isSprinting ? this.runSpeed : this.walkSpeed
+        const analog = THREE.MathUtils.clamp(inputMag / this.analogFull, 0, 1)
+        const intentSpeed = isMoving
+            ? baseSpeed * THREE.MathUtils.lerp(this.minAnalogSpeed, 1, analog)
+            : 0
+
+        // ── Facing and speed ────────────────────────────────────────────
+        if (this.planarLock) {
+            // The court keeps its own rules, untouched: instant speed, sideways
+            // travel, and the face-the-run / face-the-camera turn further down.
+            // It is a minigame played against a ball, and acceleration there
+            // would be latency, not feel.
+            this.speed = isMoving ? baseSpeed : 0
+            this.yawRate = 0
+            this._yawVel = 0
+        } else {
+            this._updateFacingAndSpeed(dt, isMoving, intentSpeed)
+        }
 
         // Idle timer — drives idle-only effects (e.g. MusicNotes).
-        this.idleTime = isMoving ? 0 : this.idleTime + dt
+        this.idleTime = (isMoving || this.speed > 0.05) ? 0 : this.idleTime + dt
+
+        // Feet match the ground actually covered (last frame's, smoothed).
+        // Turning on the spot has no ground speed but is not standing still
+        // either: give the walk a slow shuffle while the facing swings.
+        this._animSpeed = Math.max(this.groundSpeed,
+            Math.min(this.walkSpeed * 0.6, Math.abs(this.yawRate) * 0.12))
 
         // State machine
-        this._updateState(dt, isMoving)
+        this._updateState(dt, isMoving, intentSpeed)
+        if (this.state === 'walking' || this.state === 'running') {
+            this.activeAction?.setEffectiveTimeScale(this._locomotionScale(this.state))
+        }
 
         // Blinking
         this._updateBlinking(dt)
@@ -1114,9 +1284,6 @@ export default class Character {
         // Runs while standing too, so the legs unfold smoothly after standing up
         // instead of snapping straight the frame the lock is released.
         this._applySitPose(dt)
-
-        // Speed
-        const speed = (this.isSprinting && isMoving) ? this.runSpeed : this.walkSpeed
 
         // Physics movement
         if (this.characterController && this.collider && this.rigidBody) {
@@ -1150,12 +1317,23 @@ export default class Character {
             if (this.isGrounded) this.verticalVelocity = 0
             else this.verticalVelocity += this.gravity * dt
 
-            if (isMoving) dir.normalize()
+            // Where the step goes. Free roaming moves along the FACING, which
+            // is what turns a change of direction into an arc; the court moves
+            // along the input, sideways, as it always has.
+            let vx = 0
+            let vz = 0
+            if (this.planarLock) {
+                if (isMoving) { vx = dir.x * this.speed; vz = dir.z * this.speed }
+            } else if (this.speed > 0) {
+                const yaw = this.container.rotation.y
+                vx = Math.sin(yaw) * this.speed
+                vz = Math.cos(yaw) * this.speed
+            }
 
             const desired = {
-                x: isMoving ? dir.x * speed * dt : 0,
+                x: vx * dt,
                 y: this.isGrounded ? 0 : this.verticalVelocity * dt,
-                z: isMoving ? dir.z * speed * dt : 0
+                z: vz * dt
             }
 
             this.characterController.computeColliderMovement(this.collider, desired)
@@ -1182,12 +1360,21 @@ export default class Character {
             this.isGrounded = this.characterController.computedGrounded()
             if (this.isGrounded && this.verticalVelocity < 0) this.verticalVelocity = 0
 
+            // What the controller let him do, as opposed to what was asked:
+            // against a wall this drops to the slide along it, or to nothing.
+            // Smoothed because contact resolution is a few mm of noise a frame.
+            const moved = Math.hypot(next.x - cur.x, next.z - cur.z)
+            const measured = dt > 0 ? moved / dt : 0
+            this.groundSpeed += (measured - this.groundSpeed) * (1 - Math.exp(-dt / 0.05))
+            if (this.speed === 0 && this.groundSpeed < 0.01) this.groundSpeed = 0
+
             // Footprints — every stride of ACTUAL horizontal movement while
             // grounded, alternating feet. World.stampFootprint() only stamps
             // when the spot is dirt/sand.
-            if (isMoving && this.isGrounded) {
+            if ((isMoving || this.speed > 0.05) && this.isGrounded) {
+                const running = this.state === 'running'
                 this._strideAcc += Math.hypot(corrected.x, corrected.z)
-                const strideLen = (this.isSprinting ? this.strideRun : this.strideWalk) +
+                const strideLen = (running ? this.strideRun : this.strideWalk) +
                     (this._strideFresh ? this.strideStartDelay : 0)
                 if (this._strideAcc >= strideLen) {
                     this._strideAcc = 0
@@ -1198,7 +1385,7 @@ export default class Character {
                     // soon as you turn, hit a slope or brush a wall, and the
                     // mismatch reads as someone else walking nearby. The two
                     // clips alternate, so left and right sound different.
-                    this.experience.audio?.playSfx?.(this.isSprinting ? 'run' : 'walk')
+                    this.experience.audio?.playSfx?.(running ? 'run' : 'walk')
                     const yaw = this.container.rotation.y
                     const off = this.footSpacing * this._footSide
                     this.experience.world?.stampFootprint?.(
@@ -1213,10 +1400,10 @@ export default class Character {
                 this._strideFresh = true
             }
 
-            // Smooth rotation — exponential decay, shortest path, no overshoot.
             // On the court: turn to face the way you RUN (there is no strafe
             // clip, so a forward-walk cycle played sideways slid horribly), and
-            // swing back to face the camera once you stop.
+            // swing back to face the camera once you stop. Exponential decay,
+            // shortest path, no overshoot -- unchanged from before the spring.
             if (this.planarLock) {
                 // Hysteresis: hold the last running facing briefly after input
                 // stops. Without it a fast direction change (or a joystick
@@ -1234,11 +1421,6 @@ export default class Character {
                 const diff = Math.atan2(Math.sin(target - this.container.rotation.y),
                                         Math.cos(target - this.container.rotation.y))
                 this.container.rotation.y += diff * (1.0 - Math.exp(-this.rotationSpeed * dt))
-            } else if (isMoving) {
-                const target = Math.atan2(dir.x, dir.z)
-                const diff = Math.atan2(Math.sin(target - this.container.rotation.y),
-                                        Math.cos(target - this.container.rotation.y))
-                this.container.rotation.y += diff * (1.0 - Math.exp(-this.rotationSpeed * dt))
             }
         } else {
             if (this.rigidBody) {
@@ -1247,6 +1429,113 @@ export default class Character {
             }
             this.container.position.copy(this.position)
         }
+
+        this._updateLean(dt)
+    }
+
+    /**
+     * Turn the facing toward the input and pick this frame's speed.
+     *
+     * The facing is a critically damped spring (SmoothDamp, the closed-form
+     * approximation, stable at any dt the 50 ms clamp lets through), so its
+     * angular velocity starts at zero and ramps, instead of the exponential's
+     * full-rate first frame. It is stiffer standing than running: on the spot
+     * a turn should be quick, at a run it should be an arc.
+     *
+     * The speed approaches its target exponentially (exact, so the same
+     * curve at 20 fps and at 144), and the target is cut by how far the facing
+     * still is from the input -- see alignFullDeg / alignZeroDeg.
+     */
+    _updateFacingAndSpeed(dt, isMoving, intentSpeed) {
+        let yaw = this.container.rotation.y
+        // Somebody else turned him (a seat, the frisbee aim, a kick lining
+        // up): the spring's velocity belongs to a facing that no longer exists.
+        if (this._lastYaw !== null && Math.abs(yaw - this._lastYaw) > 1e-6) this._yawVel = 0
+
+        let offTarget = 0
+        if (isMoving) {
+            const target = Math.atan2(this._dir.x, this._dir.z)
+            const runK = THREE.MathUtils.clamp(this.speed / this.runSpeed, 0, 1)
+            const smooth = THREE.MathUtils.lerp(this.turnTimeIdle, this.turnTimeRun, runK)
+            const before = yaw
+            yaw = this._smoothDampAngle(yaw, target, dt, smooth, this.maxTurnRate)
+            this.yawRate = dt > 0 ? (yaw - before) / dt : 0
+            offTarget = Math.abs(Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)))
+        } else {
+            // Let go mid-turn: the spring does not coast on, he just stops
+            // turning (with the input gone there is nowhere to turn TO).
+            this._yawVel = 0
+            this.yawRate = 0
+        }
+        this.container.rotation.y = yaw
+        this._lastYaw = yaw
+
+        const deg = THREE.MathUtils.RAD2DEG * offTarget
+        const align = 1 - THREE.MathUtils.smoothstep(deg, this.alignFullDeg, this.alignZeroDeg)
+        const target = intentSpeed * align
+
+        // Braking for a turn is harder than letting go: a U-turn at a run
+        // plants and pivots instead of sweeping a half-metre arc.
+        const time = target > this.speed ? this.accelTime
+            : (isMoving && align < 0.5) ? this.brakeTime : this.decelTime
+        const tau = Math.max(1e-3, time / 3)
+        this.speed = target + (this.speed - target) * Math.exp(-dt / tau)
+        if (target === 0 && this.speed < 0.02) this.speed = 0
+    }
+
+    /**
+     * Critically damped approach to an angle along the shortest way round
+     * (Game Programming Gems 4, 1.10 -- what Unity ships as SmoothDampAngle).
+     * Velocity lives in this._yawVel.
+     */
+    _smoothDampAngle(current, target, dt, smoothTime, maxSpeed) {
+        if (dt <= 0) return current
+        target = current + Math.atan2(Math.sin(target - current), Math.cos(target - current))
+        const omega = 2 / Math.max(1e-4, smoothTime)
+        const x = omega * dt
+        const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
+        const maxChange = maxSpeed * smoothTime
+        const change = THREE.MathUtils.clamp(current - target, -maxChange, maxChange)
+        const goal = current - change
+        const temp = (this._yawVel + omega * change) * dt
+        this._yawVel = (this._yawVel - omega * temp) * decay
+        let out = goal + (change + temp) * decay
+        // Never overshoot the real target.
+        if ((target - current > 0) === (out > target)) {
+            out = target
+            this._yawVel = 0
+        }
+        return out
+    }
+
+    /**
+     * Lean into turns and into the push-off, on the model only.
+     *
+     * Roll is turn rate × speed (a sharp turn standing still leans nothing, a
+     * wide arc at a run leans most), pitch is the acceleration: forward as he
+     * sets off, back as he brakes. Both small, both smoothed, both decay to
+     * zero whenever he is held still -- a seat or a throw must never inherit
+     * a lean.
+     */
+    _updateLean(dt) {
+        if (!this.model) return
+        const accel = dt > 0 ? (this.speed - this._prevSpeed) / dt : 0
+        this._prevSpeed = this.speed
+
+        // Not on the court: its speed is a switch, and a switch has no
+        // acceleration worth leaning into -- only a one-frame spike.
+        const court = !!this.planarLock
+        const roll = court ? 0 : THREE.MathUtils.clamp(
+            -this.yawRate * this.speed * this.leanGain, -this.maxLean, this.maxLean)
+        const pitch = court ? 0 : THREE.MathUtils.clamp(
+            accel * this.accelLeanGain, -this.maxAccelLean, this.maxAccelLean)
+        const k = 1 - Math.exp(-dt / Math.max(1e-3, this.leanSmoothing))
+        this._lean += (roll - this._lean) * k
+        this._accelLean += (pitch - this._accelLean) * k
+        if (Math.abs(this._lean) < 1e-4) this._lean = 0
+        if (Math.abs(this._accelLean) < 1e-4) this._accelLean = 0
+        this.model.rotation.z = this._lean
+        this.model.rotation.x = this._accelLean
     }
 
     // ─── Debug GUI ──────────────────────────────────────────────────────
@@ -1261,7 +1550,24 @@ export default class Character {
         // one and that clip's legs cycle SLOWER for the same walking speed.
         f.add(this, 'walkStrideSpeed', 0.6, 2.5, 0.01).name('Walk · m/s del clip')
         f.add(this, 'runStrideSpeed', 1.2, 4.5, 0.01).name('Run · m/s del clip')
-        f.add(this, 'rotationSpeed', 2.0, 30.0, 0.5).name('Rotation Smoothing')
+        f.add(this, 'rotationSpeed', 2.0, 30.0, 0.5).name('Giro en la pista (beach)')
+
+        const m = f.addFolder('Movimiento')
+        m.add(this, 'accelTime', 0.0, 0.8, 0.01).name('Aceleración (s)')
+        m.add(this, 'decelTime', 0.0, 0.8, 0.01).name('Frenada (s)')
+        m.add(this, 'brakeTime', 0.0, 0.8, 0.01).name('Frenada al girar (s)')
+        m.add(this, 'turnTimeIdle', 0.02, 0.4, 0.005).name('Giro parado (s)')
+        m.add(this, 'turnTimeRun', 0.02, 0.5, 0.005).name('Giro corriendo (s)')
+        m.add(this, 'maxTurnRate', 4, 30, 0.5).name('Giro máx. (rad/s)')
+        m.add(this, 'alignFullDeg', 0, 120, 1).name('Ángulo velocidad plena (°)')
+        m.add(this, 'alignZeroDeg', 30, 180, 1).name('Ángulo giro en el sitio (°)')
+        m.add(this, 'analogFull', 0.3, 1, 0.01).name('Stick: inclinación plena')
+        m.add(this, 'minAnalogSpeed', 0, 1, 0.01).name('Stick: velocidad mínima')
+        m.add(this, 'leanGain', 0, 0.05, 0.001).name('Inclinación en curvas')
+        m.add(this, 'maxLean', 0, 0.4, 0.01).name('Inclinación máx. (rad)')
+        m.add(this, 'accelLeanGain', 0, 0.02, 0.0005).name('Inclinación al acelerar')
+        m.add(this, 'maxAccelLean', 0, 0.2, 0.005).name('Incl. aceleración máx.')
+        m.add(this, 'leanSmoothing', 0.01, 0.4, 0.01).name('Suavizado inclinación (s)')
         f.add(this, 'restAfterRunThreshold', 0.5, 5.0, 0.1).name('Rest After Run (s)')
         f.add(this, 'blinkDuration', 0.05, 0.5, 0.01).name('Blink Duration')
         // Positive floats him, negative digs him in. Watch it from the free
