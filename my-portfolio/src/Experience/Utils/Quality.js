@@ -235,10 +235,14 @@ export default class Quality extends EventEmitter {
     get shadowCameraSize() { return this.isLow ? 40 : 50 }
 
     /**
-     * Grass blades spawned across the whole patio -- so this is vertex work,
-     * paid whether or not a blade survives the view cull below.
+     * Spacing of the lawn's tuft grid, in metres. The tufts are a square grid
+     * two view radii across that follows the camera (see Grass.js), so the
+     * instance count is (2 * grassViewRadius / grassCellSize)^2: ~32k on
+     * high, ~17k on a phone at high, ~9k on low. Every tuft is one quad of
+     * cheap, motionless vertex work; the ones off the lawn or outside the
+     * disc collapse to a point and cost no fill.
      */
-    get grassCount()      { return this.isLow ? 6000 : (this.isMobileHigh ? 7500 : 10000) }
+    get grassCellSize()   { return this.isLow ? 0.26 : (this.isMobileHigh ? 0.22 : 0.2) }
     /**
      * The visible-grass disc is shifted `grassViewAhead` metres toward where
      * the camera looks, so the character sits near its rear (south) edge and

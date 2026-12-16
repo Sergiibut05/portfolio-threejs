@@ -57,6 +57,14 @@ const SLABS_CHANNELS = ['lum', 'r', 'g', 'b', 'a']
  */
 const GRASS_BAKE_SIZE = 2048
 
+/**
+ * Texels per side of the grass field (height + grass mask, see getGrassField).
+ * ~22 cm a texel over the floor: the terrain's triangles are far larger, so the
+ * bilinear height is exact enough to stand a tuft on, and the mask edge only
+ * needs to be about a tuft wide. 2 MB as half floats.
+ */
+const GRASS_FIELD_SIZE = 512
+
 /** Same response as shader `smoothstep(uGrassMaskLow, uGrassMaskHigh, lum)` — CPU-side. */
 function grassMaskBlendCpu(lum, low, high) {
     const denom = Math.max(1e-6, high - low)
@@ -303,6 +311,14 @@ export default class Floor {
         const sizeX = box.max.x - box.min.x + pad * 2
         const sizeZ = box.max.z - box.min.z + pad * 2
 
+        // Re-baking (debug panel) renders into the SAME target with the same
+        // quad, so every material sampling the bake -- floor and tufts --
+        // picks the change up without being rebuilt.
+        if (this._grassBake) {
+            this._renderGrassBake()
+            return true
+        }
+
         const target = new THREE.RenderTarget(GRASS_BAKE_SIZE, GRASS_BAKE_SIZE, {
             type: THREE.UnsignedByteType,
             depthBuffer: false,
@@ -321,21 +337,164 @@ export default class Floor {
         )
         const material = new THREE.MeshBasicNodeMaterial()
         material.fragmentNode = vec4(sRGBTransferOETF(grassPalette(this.uniforms, at)), 1)
-        const quad = new THREE.QuadMesh(material)
+        this._grassBake = { target, material, quad: new THREE.QuadMesh(material) }
+        this._renderGrassBake()
+        // Kept only where the panel can ask for a re-bake.
+        if (!this.debug?.active) {
+            material.dispose()
+            this._grassBake.quad = null
+        }
 
-        const state = THREE.RendererUtils.resetRendererState(renderer)
-        renderer.setRenderTarget(target)
-        quad.render(renderer)
-        THREE.RendererUtils.restoreRendererState(renderer, state)
-        material.dispose()
-
-        this.bakedGrass?.texture?.dispose?.()
         this.bakedGrass = {
             texture: target.texture,
             origin: uniform(new THREE.Vector2(minX, minZ)),
             invSize: uniform(new THREE.Vector2(1 / sizeX, 1 / sizeZ))
         }
+        this._bakeBox = { minX, minZ, sizeX, sizeZ }
         return true
+    }
+
+    _renderGrassBake() {
+        const renderer = this.experience.renderer?.instance
+        const bake = this._grassBake
+        if (!renderer || !bake?.quad) return
+        const state = THREE.RendererUtils.resetRendererState(renderer)
+        renderer.setRenderTarget(bake.target)
+        bake.quad.render(renderer)
+        THREE.RendererUtils.restoreRendererState(renderer, state)
+    }
+
+    /**
+     * Where the lawn's tufts may stand, as a texture over the same world box
+     * as the palette bake: R = ground height, G = how much grass the mask
+     * puts there (the exact smoothstep the shader and the old spawner used).
+     *
+     * Grass.js no longer scatters a fixed set of tufts over the whole floor.
+     * It lays a grid of them around wherever the camera looks and asks this
+     * texture, per tuft, for the height to stand at and whether it is on
+     * grass at all -- so the density is the same everywhere and only the
+     * tufts in view exist.
+     *
+     * Rasterised on the CPU from the floor triangles and the PNG mask (the
+     * same inputs getGrassSpawnPositions read), not rendered: a DataTexture
+     * reads the same way on both backends, with no render-target flip to get
+     * wrong. Where two surfaces overlap in XZ the higher one wins. Texels the
+     * floor does not cover, or under water, get no grass.
+     *
+     * @param {number} [res] texels per side
+     * @returns {?{texture: THREE.DataTexture, origin, invSize}} null without a
+     *   palette bake (the two share their world box)
+     */
+    getGrassField(res = GRASS_FIELD_SIZE, rebuild = false) {
+        if (this.grassField && !rebuild) return this.grassField
+        if (this.grassField) res = this.grassField.texture.image.width
+        if (!this._bakeBox || this.grassMeshes.length === 0) return null
+        const t0 = performance.now()
+
+        const { minX, minZ, sizeX, sizeZ } = this._bakeBox
+        const N = res
+        const height = new Float32Array(N * N).fill(-1000)
+        const mask = new Float32Array(N * N)
+        const low = this.uniforms.uGrassMaskLow?.value ?? 0.45
+        const high = this.uniforms.uGrassMaskHigh?.value ?? 0.62
+        const flipCpuV = (this.uniforms.uGrassSpawnFlipMaskV?.value ?? 0) > 0.5
+        // Texel (i, j) stands for world (x, z) at its centre.
+        const toTx = (x) => (x - minX) / sizeX * N - 0.5
+        const toTz = (z) => (z - minZ) / sizeZ * N - 0.5
+
+        for (const mesh of this.grassMeshes) {
+            const geometry = mesh.geometry
+            const posAttr = geometry.attributes.position
+            const uvAttr = geometry.attributes.uv
+            if (!posAttr || !uvAttr) continue
+            const cpuImage = this.maskCpuImages[mesh.name] || null
+            const sampleMask = cpuImage ? this._buildMaskSampler(cpuImage, flipCpuV) : null
+
+            mesh.updateWorldMatrix(true, false)
+            const wm = mesh.matrixWorld
+            const indexArray = geometry.index ? geometry.index.array : null
+            const faceCount = indexArray ? indexArray.length / 3 : posAttr.count / 3
+
+            for (let f = 0; f < faceCount; f++) {
+                const iA = indexArray ? indexArray[f * 3] : f * 3
+                const iB = indexArray ? indexArray[f * 3 + 1] : f * 3 + 1
+                const iC = indexArray ? indexArray[f * 3 + 2] : f * 3 + 2
+                _vA.fromBufferAttribute(posAttr, iA).applyMatrix4(wm)
+                _vB.fromBufferAttribute(posAttr, iB).applyMatrix4(wm)
+                _vC.fromBufferAttribute(posAttr, iC).applyMatrix4(wm)
+
+                const ax = toTx(_vA.x), az = toTz(_vA.z)
+                const bx = toTx(_vB.x), bz = toTz(_vB.z)
+                const cx = toTx(_vC.x), cz = toTz(_vC.z)
+                const denom = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+                if (Math.abs(denom) < 1e-9) continue   // edge-on (a wall)
+                const inv = 1 / denom
+
+                const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx)))
+                const i1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx)))
+                const j0 = Math.max(0, Math.ceil(Math.min(az, bz, cz)))
+                const j1 = Math.min(N - 1, Math.floor(Math.max(az, bz, cz)))
+                if (i0 > i1 || j0 > j1) continue
+
+                const ua = uvAttr.getX(iA), va = uvAttr.getY(iA)
+                const ub = uvAttr.getX(iB), vb = uvAttr.getY(iB)
+                const uc = uvAttr.getX(iC), vc = uvAttr.getY(iC)
+
+                for (let j = j0; j <= j1; j++) {
+                    for (let i = i0; i <= i1; i++) {
+                        const w0 = ((bz - cz) * (i - cx) + (cx - bx) * (j - cz)) * inv
+                        if (w0 < -1e-4) continue
+                        const w1 = ((cz - az) * (i - cx) + (ax - cx) * (j - cz)) * inv
+                        if (w1 < -1e-4) continue
+                        const w2 = 1 - w0 - w1
+                        if (w2 < -1e-4) continue
+
+                        const k = j * N + i
+                        const y = _vA.y * w0 + _vB.y * w1 + _vC.y * w2
+                        if (y <= height[k]) continue
+                        height[k] = y
+                        if (y < GRASS_MIN_WORLD_Y) { mask[k] = 0; continue }
+                        if (!sampleMask) { mask[k] = 1; continue }
+                        const u = ua * w0 + ub * w1 + uc * w2
+                        const v = va * w0 + vb * w1 + vc * w2
+                        mask[k] = grassMaskBlendCpu(sampleMask(u, v), low, high)
+                    }
+                }
+            }
+        }
+
+        // Half floats: filterable on both backends (WebGL2 and WebGPU), so the
+        // tufts get a bilinear height instead of 20 cm terraces.
+        const data = new Uint16Array(N * N * 4)
+        const toHalf = THREE.DataUtils.toHalfFloat
+        const one = toHalf(1)
+        for (let k = 0; k < N * N; k++) {
+            data[k * 4] = toHalf(height[k])
+            data[k * 4 + 1] = toHalf(mask[k])
+            data[k * 4 + 3] = one
+        }
+        if (this.grassField) {
+            // Debug re-bake: same texture object, new texels.
+            this.grassField.texture.image.data = data
+            this.grassField.texture.needsUpdate = true
+            return this.grassField
+        }
+        const texture = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType)
+        texture.minFilter = THREE.LinearFilter
+        texture.magFilter = THREE.LinearFilter
+        texture.wrapS = THREE.ClampToEdgeWrapping
+        texture.wrapT = THREE.ClampToEdgeWrapping
+        texture.generateMipmaps = false
+        texture.name = 'Floor grass field'
+        texture.needsUpdate = true
+
+        this.grassField = {
+            texture,
+            origin: this.bakedGrass.origin,
+            invSize: this.bakedGrass.invSize
+        }
+        console.log(`🌿 Grass field ${N}x${N} in ${(performance.now() - t0).toFixed(0)} ms`)
+        return this.grassField
     }
 
     /** Re-create the grass-floor material with the current slabs config. */
@@ -346,26 +505,11 @@ export default class Floor {
     }
 
     /**
-     * Re-run CPU grass placement (uses current mask + spawn uniforms).
-     * Only when debug World already created `grass` with `spawnFunction`.
+     * Re-rasterise the grass field (mask thresholds changed in the panel).
+     * Grass.js samples the same texture object, so nothing else to do.
      */
     _rebuildGrassInstances() {
-        const world = this.experience.world
-        const grass = world?.grass
-        if (!grass?.spawnFunction) return
-
-        const target = this.experience.quality.grassCount
-        const positions = this.getGrassSpawnPositions(target)
-        if (positions.length === 0) {
-            console.warn(
-                '[Floor] Re-bake: 0 grass positions — baja «Min blade grass» o «Triangle peak scale», o revisa mascaras CPU (*.png)'
-            )
-            return
-        }
-
-        grass.spawnPositions = positions
-        grass.count = positions.length
-        grass.setMesh()
+        if (this.grassField) this.getGrassField(undefined, true)
     }
 
     _refreshGrassMaskShaderAndSpawn() {
@@ -701,6 +845,32 @@ export default class Floor {
         beach.add(u.uBeachStartZ, 'value', 10, 50, 0.5).name('Empieza en Z')
         beach.add(u.uBeachEndZ, 'value', 10, 60, 0.5).name('Acaba en Z')
 
+        // Lawn palette. Baked, so every change re-renders the bake (a couple
+        // of ms) -- floor and tufts both read it, and GrassBorders computes
+        // the same function live.
+        const lawn = folder.addFolder('Césped · paleta (Petit Planet)')
+        const rebake = () => this._bakeGrassPalette()
+        const lawnColor = (key, label) => {
+            lawn.addColor({ [label]: '#' + u[key].value.getHexString() }, label)
+                .name(label)
+                .onChange((v) => {
+                    const c = new THREE.Color(v)
+                    u[key].value.setRGB(c.r, c.g, c.b)
+                })
+                .onFinishChange(rebake)
+        }
+        lawnColor('uGrassColor0', 'Verde oscuro')
+        lawnColor('uGrassColor1', 'Verde medio')
+        lawnColor('uGrassColor2', 'Verde claro')
+        lawn.add(u.uGrassRampStop1, 'value', -0.8, 0.8, 0.01).name('Umbral oscuro→medio').onFinishChange(rebake)
+        lawn.add(u.uGrassRampStop2, 'value', -0.8, 0.8, 0.01).name('Umbral medio→claro').onFinishChange(rebake)
+        lawn.add(u.uGrassEdge, 'value', 0.001, 0.3, 0.001).name('Suavidad del borde').onFinishChange(rebake)
+        lawn.add(u.uScale, 'value', 0.02, 0.4, 0.005).name('Escala de manchas').onFinishChange(rebake)
+        lawn.add(u.uGrassWarp, 'value', 0, 3, 0.05).name('Deformación').onFinishChange(rebake)
+        lawn.add(u.uGrassScallopScale, 'value', 0.5, 8, 0.1).name('Festón: escala').onFinishChange(rebake)
+        lawn.add(u.uGrassScallopAmp, 'value', 0, 0.3, 0.005).name('Festón: fuerza').onFinishChange(rebake)
+        lawn.add(u.uGrassGroundShade, 'value', 0.5, 1.1, 0.01).name('Suelo bajo la hierba')
+
         const grassFolder = folder.addFolder('Grass mask (GPU / floor shader)')
         grassFolder
             .add(u.uGrassMaskLow, 'value', 0, 1, 0.01)
@@ -727,7 +897,7 @@ export default class Floor {
                 rebakeGrass: () => this._rebuildGrassInstances()
             },
             'rebakeGrass'
-        ).name('Re-bake grass positions NOW')
+        ).name('Re-bake grass field NOW')
 
         const slabsFolder = folder.addFolder('Slabs overlay')
         slabsFolder
@@ -751,18 +921,21 @@ export default class Floor {
 
 export function createDefaultFloorUniforms() {
     return {
-        // Grass palette (Ghibli-style)
-        uScale: uniform(0.2),
-        uGrassColor0: uniform(new THREE.Color(0x3E7E32)),
-        uGrassColor1: uniform(new THREE.Color(0x5FB538)),
-        uGrassColor2: uniform(new THREE.Color(0x8FCC3A)),
-        uGrassColor3: uniform(new THREE.Color(0xBDE868)),
-        uGrassRampStop1: uniform(0.18),
-        uGrassRampStop2: uniform(0.68),
-        uGrassMicroScale: uniform(1.4),
-        uGrassAOStrength: uniform(0),
-        uGrassSunStrength: uniform(0.28),
-        uGrassSoilColor: uniform(new THREE.Color(0x2C4A1A)),
+        // Lawn palette (Petit Planet): three flat greens in soft blotches --
+        // see grassPalette in FloorShader.js. Shared with Grass.js (the tufts
+        // sample the same bake) and GrassBorders.
+        uScale: uniform(0.16),
+        uGrassColor0: uniform(new THREE.Color(0x3d6c42)),   // deep
+        uGrassColor1: uniform(new THREE.Color(0x4c8150)),   // mid
+        uGrassColor2: uniform(new THREE.Color(0x5c9a5e)),   // light
+        uGrassRampStop1: uniform(-0.12),
+        uGrassRampStop2: uniform(0.22),
+        uGrassEdge: uniform(0.025),
+        uGrassWarp: uniform(0.9),
+        uGrassScallopScale: uniform(2.6),
+        uGrassScallopAmp: uniform(0.05),
+        // The ground between the tufts: the tone, this much darker.
+        uGrassGroundShade: uniform(0.92),
 
         // Dirt / sand palette
         uSandColor1: uniform(new THREE.Color(0.791, 0.352, 0.122)),

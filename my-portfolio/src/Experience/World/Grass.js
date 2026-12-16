@@ -1,491 +1,465 @@
 import * as THREE from 'three'
 import {
     Fn, float, vec2, vec3, vec4,
-    uniform, attribute, uv, sin, cos,
-    positionLocal, texture,
-    smoothstep, clamp, normalize, length, mix, pow, abs, max,
-    If, Discard, vertexStage
+    uniform, uv, texture, instanceIndex, varyingProperty, positionGeometry,
+    smoothstep, mix, max, abs, floor, fract, sin, cos, atan, length, step, pow, dot, mod,
+    sRGBTransferEOTF, mrt, If, Discard
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { fbm, colorRamp } from './TSL/NoiseNodes.js'
-import { dayNightTint } from './DayNight.js'
-import { withAOMask } from './aoMask.js'
+import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
+import { dayNightLitTint } from './DayNight.js'
+import { applyDefaultLighting } from './scene/DefaultLighting.js'
+import { AO_MASK } from './aoMask.js'
 import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
+import { REAL_SHADOWS_SUPPORTED } from '../Utils/DeviceCaps.js'
 
+/**
+ * Grass — a short, dense, still lawn in the style of Petit Planet.
+ *
+ * WHAT IT IS
+ *
+ * Thousands of ankle-high tufts, each a single camera-facing quad cut out in
+ * the shape of a rounded mound with a serrated top. Nothing moves: no wind,
+ * so a tuft is four vertices of cheap arithmetic and the budget goes into
+ * density instead.
+ *
+ * The colour is not the tufts' own. Each tuft reads the lawn's tone at its
+ * root from the same bake the floor draws (Floor._bakeGrassPalette): the tip
+ * is the tone, the base is the tone times uGrassGroundShade -- exactly the
+ * ground under it. So blade and ground meet without a seam, and where two
+ * tones meet, the tufts standing on the lighter side lay their rounded tops
+ * over the darker ground: that is the scalloped, cloud-like edge.
+ *
+ * Lit by the default lighting model with a straight-up normal, the same
+ * normal the ground has, so sun, shade, the day/night tint and the sun's
+ * shadow map treat tuft and ground identically. Shadows land on the tufts
+ * themselves (at the height of each tuft), which is what gives a shadow on the
+ * lawn its tufted edge.
+ *
+ * WHERE THE TUFTS ARE
+ *
+ * Not a fixed scatter over the whole floor any more. The tufts are a K x K
+ * grid of cells that follows the point the camera looks at (pushed
+ * `viewAhead` metres further along the view): each instance owns one cell
+ * modulo K, and as the window moves, a cell that falls off one side comes
+ * back on the other. Per cell, a hash keyed on the WORLD cell index gives the
+ * jitter, size and shape, so a tuft never swims as the window slides -- it is
+ * the same tuft whenever that piece of ground is in view.
+ *
+ * Height and "is this grass at all" come from Floor.getGrassField(), one
+ * texture fetch. The visible region is a disc around the view centre, an
+ * ellipse along the CAMERA's own axes (so it turns with an orbiting camera),
+ * thinned toward its rim. Everything outside collapses to a point.
+ *
+ * Mixed into the same draw: a sprinkle of tiny cream star-flowers (a cell in
+ * a hundred or so), which glow and twinkle softly at night. And, in colour
+ * only, slow bands of breeze that roll across the lawn and lighten the tufts
+ * they pass over.
+ *
+ * One draw call, no instance matrices, no per-instance attributes: the
+ * instance index is all the vertex shader needs.
+ */
 export default class Grass {
     constructor(options = {}) {
         this.experience = new Experience()
         this.scene = this.experience.scene
-        this.resources = this.experience.resources
         this.time = this.experience.time
         this.debug = this.experience.debug
 
-        this.size = options.size || 10
-        this.count = options.count || 3000
-        this.position = options.position || new THREE.Vector3(0, 0, 0)
-        this.noiseScale = options.noiseScale || 0.3
-        this.bladeWidth = options.bladeWidth ?? 0.35
-        this.bladeHeight = options.bladeHeight ?? 0.38
-        this.spawnPositions = options.spawnPositions || null
-        this.spawnFunction = options.spawnFunction || null
-        this.enableCharacterCulling = options.enableCharacterCulling ?? true
-        this.cullRadius = options.cullRadius ?? 18
-        this.cullEdgeSoftness = options.cullEdgeSoftness ?? 3.0
-        this.cullOffsetZ = options.cullOffsetZ ?? 3.0
-        this.cullAspectX = options.cullAspectX ?? 1.0
+        // { texture, origin, invSize } from Floor -- height + mask, and the
+        // lawn palette bake. Both over the same world box.
+        this.field = options.field
+        this.palette = options.palette
+        this.floorUniforms = options.floorUniforms
 
-        this.viewRadius = options.viewRadius ?? 20
-        this.viewFadeBand = options.viewFadeBand ?? 4.0
-        // Shift the culling circle TOWARD where the camera looks: the player
-        // sits near the SOUTH edge of the visible disc instead of its centre,
-        // so the budget covers on-screen ground instead of grass behind the
-        // camera that nobody sees.
+        this.cellSize = options.cellSize ?? 0.2
+        this.viewRadius = options.viewRadius ?? 18
+        this.viewFadeBand = options.viewFadeBand ?? 3.0
         this.viewAhead = options.viewAhead ?? 0
+        this.cullAspectX = options.cullAspectX ?? 1.0
+        this.enableCharacterCulling = options.enableCharacterCulling ?? true
+
+        this.tuftWidth = options.tuftWidth ?? 0.3
+        this.tuftHeight = options.tuftHeight ?? 0.12
 
         this.setGeometry()
         this.setMaterial()
         this.setMesh()
 
-        if (this.debug.active) {
-            this.setDebug()
-        }
+        if (this.debug.active) this.setDebug()
+    }
+
+    /** Instances = cells in a square window two view radii across. */
+    get gridSize() {
+        return Math.ceil((this.viewRadius * 2) / this.cellSize)
+    }
+
+    get count() {
+        return this.gridSize * this.gridSize
     }
 
     setGeometry() {
-        if (this.geometry) this.geometry.dispose()
-
-        // Crossed-planes: two quads at 90° for volumetric look
-        const hw = this.bladeWidth * 0.5
-        const h = this.bladeHeight
-
-        // Plane 1 (XY)
-        const positions = new Float32Array([
-            -hw, 0, 0, hw, 0, 0, hw, h, 0, -hw, h, 0,   // front quad
-            0, 0, -hw, 0, 0, hw, 0, h, hw, 0, h, -hw    // side quad (90°)
-        ])
-
-        const uvs = new Float32Array([
-            0, 0, 1, 0, 1, 1, 0, 1,  // front
-            0, 0, 1, 0, 1, 1, 0, 1   // side
-        ])
-
-        const indices = new Uint16Array([
-            0, 1, 2, 0, 2, 3,  // front face
-            4, 5, 6, 4, 6, 7   // side face
-        ])
-
-        this.geometry = new THREE.BufferGeometry()
-        this.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-        this.geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
-        this.geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-        this.geometry.computeVertexNormals()
+        this.geometry?.dispose()
+        // One quad: x in [-0.5, 0.5], y in [0, 1]. The normal is straight up
+        // on purpose -- the ground's normal -- so the tuft lights like the
+        // ground it stands on. Positions are rebuilt in the vertex shader.
+        const g = new THREE.InstancedBufferGeometry()
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+            -0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0
+        ]), 3))
+        g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([
+            0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0
+        ]), 3))
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
+            0, 0, 1, 0, 1, 1, 0, 1
+        ]), 2))
+        g.setIndex([0, 1, 2, 0, 2, 3])
+        g.instanceCount = this.count
+        this.geometry = g
     }
 
     setMaterial() {
-        const grassTex = this.resources.items.grassAtlas
-
-        grassTex.wrapS = THREE.ClampToEdgeWrapping
-        grassTex.wrapT = THREE.ClampToEdgeWrapping
-        grassTex.minFilter = THREE.LinearMipMapLinearFilter
-        grassTex.magFilter = THREE.LinearFilter
-        grassTex.flipY = false
-        grassTex.colorSpace = THREE.SRGBColorSpace
-        grassTex.generateMipmaps = true
-        grassTex.needsUpdate = true
+        const field = this.field
+        const palette = this.palette
 
         // ─── Uniforms ────────────────────────────────────────────────────────
         this.uTime = uniform(0)
+        this.uNight = uniform(0)
 
-        // Ghibli palette – root to tip gradient
-        this.uColorRoot = uniform(new THREE.Color(0x1A3D0E))   // deep dark earth moss
-        this.uColorMid = uniform(new THREE.Color(0x3D8A22))   // vivid forest green
-        this.uColorTip = uniform(new THREE.Color(0x8CCF3A))   // warm lime tip
-
-        // Patch-level noise color variation (world-space fBM)
-        this.uColor0 = uniform(new THREE.Color(0x245A14))
-        this.uColor1 = uniform(new THREE.Color(0x4EA52A))
-        this.uColor2 = uniform(new THREE.Color(0x7BC840))
-        this.uColor3 = uniform(new THREE.Color(0xA8E460))
-        this.uNoiseScale = uniform(0.22)
-        this.uRampStop1 = uniform(0.15)
-        this.uRampStop2 = uniform(0.70)
-
-        // Blade rendering
-        this.uEmissionStrength = uniform(1.15)
-        // Fraccion de la oclusion que reciben las briznas -- se le pasa a
-        // withAOMask mas abajo. Son diez mil cartas finas de pie, asi que la
-        // oclusion que sale de ahi es mucho mas rotunda de lo que un cesped
-        // estilizado quiere.
-        //
-        // Estuvo un rato en 0 porque llegue a creer que era la causa del aura
-        // del claro de la hoguera. No lo era (era el halo del fuego), asi que
-        // vuelve al 0.35 que se pidio. Uniform, con deslizador en el panel.
-        this.uAoAmount = uniform(0.35)
-        this.uAlphaCutoff = uniform(0.6)
-        this.uAlphaSoftness = uniform(0.02)
-
-        // Root AO
-        this.uAOMix = uniform(0.51)
-
-        // Backlighting: warm glow for subsurface scattering feel
-        this.uBacklightColor = uniform(new THREE.Color(0xFFEA60))
-        this.uBacklightStrength = uniform(0.3)
-
-        // Wind
-        this.uWindStrength = uniform(0.10)
-        this.uWindSpeed = uniform(1.9)
-
-        // Character grass parting
-        this.uCharacterPosition = uniform(new THREE.Vector3(0, 0, 0))
-        this.uDisplacementRadius = uniform(0.7)
-        this.uDisplacementStrength = uniform(0.45)
-
-        // GPU ellipse culling (aspect > 1 = narrower horizontally)
-        this.uCharacterCullEnabled = uniform(this.enableCharacterCulling ? 1 : 0)
-        this.uCullRadius = uniform(this.cullRadius)
-        this.uCullEdgeSoftness = uniform(this.cullEdgeSoftness)
-        this.uCullOffsetZ = uniform(this.cullOffsetZ)
-        this.uCullAspectX = uniform(this.cullAspectX)
-
-        // View distance culling — collapse blades beyond radius for GPU savings.
-        // Its centre (uViewCenter) is the character pushed a few metres along
-        // the view direction — SEPARATE from uCharacterPosition, which must
-        // stay exactly on the character for the blade-parting effect.
-        this.uViewCenter = uniform(new THREE.Vector3(0, 0, 0))
+        // Window / culling
+        this.uGrid = uniform(this.gridSize)
+        this.uCell = uniform(this.cellSize)
+        this.uViewCenter = uniform(new THREE.Vector2())
+        this.uViewForward = uniform(new THREE.Vector2(0, -1))
         this.uGrassViewRadius = uniform(this.viewRadius)
         this.uGrassViewFadeBand = uniform(this.viewFadeBand)
+        this.uCullAspectX = uniform(this.cullAspectX)
+        this.uCullEnabled = uniform(this.enableCharacterCulling ? 1 : 0)
+        // Toward the rim of the disc a share of the tufts drops out and the
+        // rest grow to cover: far away, more tufts only means more overdraw.
+        this.uThinStart = uniform(0.5)
+        this.uThinAmount = uniform(0.55)
+        this.uThinGrow = uniform(0.45)
+        // Tufts only where the floor is (nearly) all grass: on the blend toward
+        // dirt they would stand green on sand. They shrink across the band.
+        this.uMinGrass = uniform(0.5)
 
-        // ─── VERTEX SHADER ───────────────────────────────────────────────────
-        // positionLocal is ALREADY instanced here (three r187 applies the
-        // instance matrix before positionNode), so this works in world space:
-        // the offsets below are world-space, and the collapse scales each
-        // blade toward its own root rather than toward the world origin.
+        // Camera basis for the billboards
+        this.uCamRight = uniform(new THREE.Vector3(1, 0, 0))
+        this.uCamUp = uniform(new THREE.Vector3(0, 1, 0))
+
+        // Tuft shape
+        this.uTuftWidth = uniform(this.tuftWidth)
+        this.uTuftHeight = uniform(this.tuftHeight)
+        // A tuft's top is a row of round lobes, in units of its height.
+        this.uLobeRadius = uniform(0.3)
+        this.uLobeDrop = uniform(0.25)
+        // 0 = upright cards, 1 = facing the camera. Facing it, a tuft reads as
+        // the same rounded puff from any pitch; upright, a camera looking
+        // down sees slivers.
+        this.uLean = uniform(1.0)
+
+        // Tuft colour. The base shade is the floor's own uniform -- the same
+        // object -- so tuft base and ground cannot drift apart.
+        this.uBaseShade = this.floorUniforms?.uGrassGroundShade ?? uniform(0.86)
+        this.uTipLift = uniform(1.04)
+        // Only the bottom of a tuft shades toward the ground. A gradient over
+        // the whole height turns every row of tufts into a dark-to-light
+        // stripe.
+        this.uShadeHeight = uniform(0.4)
+        this.uTuftVariation = uniform(0.06)
+        this.uAoAmount = uniform(0.35)
+
+        // The player's feet press the tufts down.
+        this.uCharacterPosition = uniform(new THREE.Vector3())
+        this.uSquashRadius = uniform(0.45)
+        this.uSquashAmount = uniform(0.65)
+
+        // Breeze: slow bands of lighter colour rolling across the lawn.
+        this.uBreezeStrength = uniform(0.14)
+        this.uBreezeWavelength = uniform(26)
+        this.uBreezeSpeed = uniform(1.4)
+        this.uBreezeWidth = uniform(0.3)
+        this.uBreezeDir = uniform(new THREE.Vector2(0.8, 0.6).normalize())
+        this.uBreezeGustScale = uniform(0.012)
+
+        // Star-flowers
+        this.uStarDensity = uniform(0.012)
+        this.uStarSize = uniform(0.085)
+        this.uStarColor = uniform(new THREE.Color(0xfff6e2))
+        this.uStarCenter = uniform(new THREE.Color(0xf6dc8a))
+        this.uStarGlow = uniform(0.9)
+        this.uStarTwinkleSpeed = uniform(2.2)
+
+        // Per-instance values handed from the vertex to the fragment stage.
+        const vColor = varyingProperty('vec3', 'vGrassColor')
+        const vShape = varyingProperty('vec4', 'vGrassShape')   // aspect, seed, isStar, rotation
+        const vGlow = varyingProperty('vec3', 'vGrassGlow')
+
+        // ─── VERTEX ──────────────────────────────────────────────────────────
         const posNode = Fn(() => {
-            const pos = positionLocal.toVar()
-            const uvCoord = uv()
-            const h = uvCoord.y  // 0=base, 1=tip
+            // Which world cell this instance owns.
+            const K = this.uGrid
+            const i = float(instanceIndex)
+            const iz = floor(i.div(K))
+            const ix = i.sub(iz.mul(K))
+            const start = floor(this.uViewCenter.div(this.uCell)).sub(floor(K.mul(0.5)))
+            const cell = start.add(mod(vec2(ix, iz).sub(start), K)).toVar()
 
-            const aInstanceWorldPos = attribute('aInstanceWorldPos', 'vec3')
-            const aRandomSeed = attribute('aRandomSeed', 'float')
+            // Eight random numbers per world cell (nearest, repeating every
+            // 256 cells -- tens of metres, invisible under the palette).
+            const r1 = texture(hashTexture, cell.add(0.5).div(256)).level(0).toVar()
+            const r2 = texture(hashTexture, cell.add(vec2(97.5, 41.5)).div(256)).level(0).toVar()
 
-            // Character grass parting
-            const toCharXZ = aInstanceWorldPos.xz.sub(this.uCharacterPosition.xz).toVar()
-            const distToChar = length(toCharXZ)
-            const dispFactor = float(1.0).sub(smoothstep(0.0, this.uDisplacementRadius, distToChar))
-            const pushDir = normalize(toCharXZ.add(vec2(0.0001, 0.0001)))
-            const disp = dispFactor.mul(this.uDisplacementStrength).mul(h)
-            pos.x.addAssign(pushDir.x.mul(disp))
-            pos.z.addAssign(pushDir.y.mul(disp))
+            // Full-cell jitter: anything tighter lines the tufts up in rows, and
+            // camera-facing rows read as stripes.
+            const rootXZ = cell.add(r1.xy).mul(this.uCell).toVar()
 
-            // Wind — 3 overlapping sine waves, seeded per-instance
-            const wx = aInstanceWorldPos.x.add(aRandomSeed.mul(6.28))
-            const wz = aInstanceWorldPos.z.add(aRandomSeed.mul(2.72))
-            const t = this.uTime.mul(this.uWindSpeed)
+            // Ground height and grass mask; palette tone. Same UV: same box.
+            const fieldUv = rootXZ.sub(field.origin).mul(field.invSize)
+            const f = texture(field.texture, fieldUv).level(0)
+            const groundY = f.r
+            const grassMask = f.g
+            const tone = sRGBTransferEOTF(texture(palette.texture, fieldUv).level(0).rgb)
 
-            const wave1 = sin(t.mul(1.1).add(wx.mul(0.75)).add(wz.mul(0.5)))
-            const wave2 = cos(t.mul(0.7).add(wx.mul(0.5)).add(wz.mul(0.9)))
-            const wave3 = sin(t.mul(2.5).add(wx.mul(1.3))).mul(0.25)
+            // Visible disc: an ellipse in the CAMERA's frame (forward / side),
+            // so the region turns with the camera instead of assuming one.
+            const d = rootXZ.sub(this.uViewCenter)
+            const fwd = this.uViewForward
+            const along = dot(d, fwd)
+            const side = d.x.mul(fwd.y).sub(d.y.mul(fwd.x))
+            const dist = length(vec2(side.mul(this.uCullAspectX), along))
+            const R = this.uGrassViewRadius
+            const inDisc = mix(float(1), smoothstep(R, R.sub(this.uGrassViewFadeBand), dist), this.uCullEnabled)
+            const far = smoothstep(R.mul(this.uThinStart), R, dist)
+            const keep = step(far.mul(this.uThinAmount), r2.x)
+            // Each tuft has its own threshold, so the lawn's border with the
+            // dirt is ragged and made of whole tufts, not of shrunken ones.
+            const onGrass = step(this.uMinGrass.add(fract(r1.w.mul(5.37)).mul(0.35)), grassMask)
+                .mul(step(-0.3, groundY))
+            const visible = inDisc.mul(keep).mul(onGrass)
 
-            const hSq = h.mul(h)
-            const ws = this.uWindStrength
-            pos.x.addAssign(wave1.mul(ws).add(wave3.mul(ws.mul(0.25))).mul(hSq))
-            pos.z.addAssign(wave2.mul(ws.mul(0.6)).mul(hSq))
+            const isStar = step(float(1).sub(this.uStarDensity), r2.y).mul(step(0.55, grassMask))
 
-            // View distance — collapse blades beyond radius (degenerate → GPU skips fragments)
-            const viewDist = length(aInstanceWorldPos.xz.sub(this.uViewCenter.xz))
-            const viewFade = smoothstep(this.uGrassViewRadius, this.uGrassViewRadius.sub(this.uGrassViewFadeBand), viewDist)
+            // Feet press the tufts flat.
+            const toChar = length(rootXZ.sub(this.uCharacterPosition.xz))
+            const squash = mix(float(1).sub(this.uSquashAmount), float(1), smoothstep(0.1, this.uSquashRadius, toChar))
 
-            return aInstanceWorldPos.add(pos.sub(aInstanceWorldPos).mul(viewFade))
-        })()
+            const W = this.uTuftWidth.mul(r1.z.mul(0.45).add(0.8)).mul(far.mul(this.uThinGrow).add(1))
+            const H = this.uTuftHeight.mul(r1.w.mul(0.5).add(0.75)).mul(squash)
 
-        // ─── FRAGMENT SHADER ─────────────────────────────────────────────────
-        const colorNode = Fn(() => {
-            const uvCoord = uv()
-            const uvFlipped = vec2(uvCoord.x, float(1.0).sub(uvCoord.y))
-            const aColorVariant = attribute('aColorVariant', 'float')
-            // Per-instance world position — constant across a blade, so any
-            // value derived from it can be hoisted to the vertex stage
-            // (vertexStage) instead of being recomputed per fragment. With the
-            // heavy overdraw grass has, that's the main fragment-cost saver.
-            const instWorld = attribute('aInstanceWorldPos', 'vec3')
+            const root = vec3(rootXZ.x, groundY.sub(0.015), rootXZ.y)
+            const gx = positionGeometry.x
+            const gy = positionGeometry.y
 
-            // Height factor: 0=base, 1=tip
-            const h = uvCoord.y
+            // Tufts: rooted on the ground, turned to the camera.
+            const flatRight = vec3(this.uCamRight.x, 0, this.uCamRight.z).normalize()
+            const tuftUp = mix(vec3(0, 1, 0), this.uCamUp, this.uLean).normalize()
+            const tuftPos = root.add(flatRight.mul(gx.mul(W))).add(tuftUp.mul(gy.mul(H)))
+            // Stars: facing the camera fully, nestled in the tops of the tufts.
+            const S = this.uStarSize.mul(r1.z.mul(0.4).add(0.8))
+            const starPos = root.add(vec3(0, this.uTuftHeight.mul(0.62).mul(squash), 0))
+                .add(this.uCamRight.mul(gx.mul(S)))
+                .add(this.uCamUp.mul(gy.sub(0.5).mul(S)))
+            const pos = mix(tuftPos, starPos, isStar)
 
-            // Texture alpha from the grass clump image
-            const texSample = texture(grassTex, uvFlipped)
-            const rawAlpha = texSample.r
+            // ── Colour, once per tuft ──
+            // Breeze: crests of a slow travelling wave, warped by a low-
+            // frequency noise so the bands meander, and gated by a second one
+            // so they come and go instead of striping the whole lawn.
+            const gustUv = rootXZ.mul(this.uBreezeGustScale)
+            const n = texture(smoothNoiseTexture, gustUv).level(0)
+            const travel = dot(rootXZ, this.uBreezeDir).sub(this.uTime.mul(this.uBreezeSpeed))
+            const phase = travel.div(this.uBreezeWavelength).add(n.r.mul(1.6))
+            const crest = smoothstep(float(1).sub(this.uBreezeWidth), float(1), sin(phase.mul(Math.PI * 2)))
+            const gust = smoothstep(0.38, 0.62, texture(smoothNoiseTexture,
+                gustUv.mul(0.5).add(this.uBreezeDir.mul(this.uTime.mul(0.0015)))).level(0).g)
+            const breeze = crest.mul(gust).mul(this.uBreezeStrength)
 
-            // Discard transparent pixels
-            If(rawAlpha.lessThan(this.uAlphaCutoff), () => { Discard() })
-            const alpha = smoothstep(this.uAlphaCutoff, this.uAlphaCutoff.add(this.uAlphaSoftness), rawAlpha)
+            const variation = r2.z.sub(0.5).mul(2).mul(this.uTuftVariation).add(1)
+            const tuftColor = tone.mul(variation).mul(vec3(1.0, 1.0, 0.75).mul(breeze).add(1))
+            const starColor = vec3(this.uStarColor)
+            vColor.assign(mix(tuftColor, starColor, isStar))
 
-            // ── 1. World-space patch color (large color blotches from fBM noise) ──
-            // fBM + ramp hoisted to the vertex stage: the patch pattern varies
-            // over metres while a blade spans ~0.35m, so per-vertex is
-            // indistinguishable and the per-pixel fBM (the most expensive node
-            // here) disappears.
-            const noiseVal = vertexStage(fbm(instWorld.xz.mul(this.uNoiseScale)))
-            const patchColor = vertexStage(colorRamp(
-                noiseVal,
-                this.uColor0, this.uColor1, this.uColor2, this.uColor3,
-                this.uRampStop1, this.uRampStop2
+            vShape.assign(vec4(
+                W.div(H),
+                fract(r1.x.add(r1.y).mul(3.17)),
+                isStar,
+                r2.w.mul(6.2832)
             ))
 
-            // Slight individual variation (biodiversity)
-            const isAlt = smoothstep(0.45, 0.55, aColorVariant.mod(1.0))
-            const baseColor = mix(patchColor, this.uColorMid, isAlt.mul(0.2))
+            // Night: the stars glow faintly, each on its own slow twinkle.
+            const twinkle = sin(this.uTime.mul(this.uStarTwinkleSpeed).add(r2.z.mul(40))).mul(0.35).add(0.65)
+            vGlow.assign(starColor.mul(this.uNight.mul(this.uStarGlow).mul(twinkle).mul(isStar)))
 
-            // ── 2. Root AO: blend toward dark root color at base ──
-            const aoWeight = float(1.0).sub(smoothstep(0.0, 0.5, h)).mul(this.uAOMix)
-            const aoColor = mix(baseColor, this.uColorRoot, aoWeight)
-
-            // ── 3. Tip brightening: blend toward bright lime at tip ──
-            const tipWeight = smoothstep(0.5, 1.0, h).mul(0.5)
-            const tipColor = mix(aoColor, this.uColorTip, tipWeight)
-
-            // ── 4. Backlighting — subsurface scattering at tip ──
-            const backlight = smoothstep(0.4, 1.0, h).mul(this.uBacklightStrength)
-            const backlightAdd = this.uBacklightColor.mul(backlight).mul(0.15)
-
-            // ── 5. Combine ──
-            const finalRGB = tipColor.add(backlightAdd).mul(this.uEmissionStrength).mul(dayNightTint)
-
-            // ── 6. Base fade: smoothly fade out at the root so blades merge with ground ──
-            const baseFade = smoothstep(0.0, 0.25, h)
-
-            // ── 7. GPU ellipse culling around character (offset center forward) ──
-            // Per-instance distances → vertex stage (fade bands are metres
-            // wide, per-blade granularity is invisible).
-            // Centred on the SHIFTED view centre — if this stayed on the
-            // character, its radius-18 ellipse would clip the forward shift
-            // and the visible region would still look character-centred.
-            const cullCenter = this.uViewCenter.xz.add(vec2(0, this.uCullOffsetZ))
-            const cullDiff = instWorld.xz.sub(cullCenter)
-            const scaledDiff = vec2(cullDiff.x.mul(this.uCullAspectX), cullDiff.y)
-            const distToChar = length(scaledDiff)
-            const edgeStart = max(float(0.0), this.uCullRadius.sub(this.uCullEdgeSoftness))
-            const cullMask = float(1.0).sub(smoothstep(edgeStart, this.uCullRadius, distToChar))
-            const visibilityMask = vertexStage(mix(float(1.0), cullMask, this.uCharacterCullEnabled))
-
-            // View distance alpha fade — MUST use the same shifted centre as
-            // the vertex collapse (uViewCenter), or grass ahead of the player
-            // would be kept by the vertex stage yet faded out here.
-            const viewDistFrag = length(instWorld.xz.sub(this.uViewCenter.xz))
-            const viewAlphaFade = vertexStage(smoothstep(this.uGrassViewRadius, this.uGrassViewRadius.sub(this.uGrassViewFadeBand), viewDistFrag))
-
-            const finalAlpha = alpha.mul(baseFade).mul(visibilityMask).mul(viewAlphaFade)
-
-            If(finalAlpha.lessThan(0.001), () => { Discard() })
-
-            return vec4(finalRGB, finalAlpha)
+            // Hidden tufts collapse to their root: zero area, no fragments.
+            return root.add(pos.sub(root).mul(visible))
         })()
 
-        // Material
-        // forceSinglePass: three draws every transparent DoubleSide material
-        // TWICE -- back faces, then front faces -- so a closed see-through
-        // shape sorts against itself. A blade is a flat card that writes depth,
-        // there is nothing to sort, and the second pass was 40k triangles of
-        // pure repetition every frame.
-        this.material = new THREE.MeshBasicNodeMaterial({
-            side: THREE.DoubleSide,
-            forceSinglePass: true,
-            transparent: true,
-            depthWrite: true,
-            alphaTest: 0.01
-        })
-        this.material.positionNode = posNode
-        // Grass takes a fraction of the ambient occlusion, not all of it.
-        //
-        // The blades are thousands of thin cards standing in a field: the
-        // occlusion computed across them is not wrong, it is just far more
-        // assertive than a stylised lawn wants, and it reads as dirt rather
-        // than shade. The tree crowns opt out of AO entirely for the same
-        // reason (see aoMask.js); grass sits between the two, so it takes a
-        // share instead.
-        //
-        // Costs nothing either way: the channel is written by every material
-        // regardless, and the AO pass runs over the whole screen whatever this
-        // says. It changes the picture, not the frame time.
-        this.material.fragmentNode = withAOMask(colorNode, { receivesAO: this.uAoAmount })
+        // ─── FRAGMENT ────────────────────────────────────────────────────────
+        const colorNode = Fn(() => {
+            const st = uv()
+            const color = vec3(0).toVar()
 
-        this.material.blending = THREE.CustomBlending
-        this.material.blendSrc = THREE.SrcAlphaFactor
-        this.material.blendDst = THREE.OneMinusSrcAlphaFactor
-        this.material.blendSrcAlpha = THREE.OneFactor
-        this.material.blendDstAlpha = THREE.OneMinusSrcAlphaFactor
+            If(vShape.z.greaterThan(0.5), () => {
+                // Five-petal star-flower with a warm centre.
+                const p = st.mul(2).sub(1)
+                const r = length(p)
+                const a = atan(p.y, p.x).add(vShape.w)
+                const petal = abs(cos(a.mul(2.5)))
+                const edge = pow(petal, 2.0).mul(0.55).add(0.38)
+                If(r.greaterThan(edge), () => { Discard() })
+                color.assign(mix(this.uStarCenter, vColor, smoothstep(0.16, 0.3, r)))
+            }).Else(() => {
+                // A row of round lobes -- a little cloud of grass, the
+                // painted dabs of the reference. In units of the tuft's
+                // height, so the lobes stay round however wide it is; each
+                // lobe sits at its own height, and the row is rounded off
+                // toward the sides of the tuft.
+                const A = vShape.x
+                const rho = this.uLobeRadius
+                const P = rho.mul(1.6)
+                const u = st.x.sub(0.5).mul(A).div(P).add(vShape.y.mul(10))
+                const local = fract(u).sub(0.5).mul(P)
+                const h = fract(sin(floor(u).mul(12.9898).add(vShape.y.mul(78.233))).mul(43758.5453))
+                const lobeTop = float(1).sub(rho).sub(h.mul(this.uLobeDrop))
+                    .add(rho.mul(rho).sub(local.mul(local)).max(0).sqrt())
+                const c = st.x.mul(2).sub(1)
+                const top = lobeTop.mul(pow(float(1).sub(c.mul(c)).max(0), 0.3))
+                If(st.y.greaterThan(top), () => { Discard() })
+                // Base shaded to the ground's value, tip a touch lighter.
+                const shade = mix(this.uBaseShade, this.uTipLift, smoothstep(0.0, this.uShadeHeight, st.y))
+                color.assign(vColor.mul(shade))
+            })
+
+            return vec4(color.mul(dayNightLitTint), 1)
+        })()
+
+        this.material = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide })
+        this.material.positionNode = posNode
+        this.material.colorNode = colorNode
+        this.material.emissiveNode = vGlow
+        applyDefaultLighting(this.material)
+
+        // A share of the ambient occlusion, not all of it: thousands of small
+        // cards read as dirt under full GTAO. Opaque, so the value lands as is.
+        this.material.mrtNode = mrt({ [AO_MASK]: vec4(this.uAoAmount, this.uAoAmount, this.uAoAmount, 1) })
     }
 
     setMesh() {
-        if (this.mesh) {
-            this.scene.remove(this.mesh)
-            this.mesh.dispose()
-        }
-
-        this.mesh = new THREE.InstancedMesh(this.geometry, this.material, this.count)
+        if (this.mesh) this.scene.remove(this.mesh)
+        this.mesh = new THREE.Mesh(this.geometry, this.material)
         this.mesh.frustumCulled = false
+        this.mesh.castShadow = false
+        this.mesh.receiveShadow = REAL_SHADOWS_SUPPORTED
+        this.mesh.name = 'Grass'
 
-        // Grass must never act as an outline occluder.
-        //
-        // The outline pass re-renders the scene through scene.overrideMaterial,
-        // which throws THIS material away -- and with it every trick that makes
-        // grass look the way it does. In that pass there is no alpha cutout, so
-        // each blade is a solid opaque quad; no view-radius fade, so all 10.000
-        // of them draw out to the horizon; and no cull disc, so the blades that
-        // part around the player's feet are back, at full size, right where his
-        // outline is. The result is a field of invisible depth-writing cards
-        // over the whole lawn, chewing holes out of the outline of anything
-        // standing on it.
-        //
-        // Same fix as the lamp halo and the blob shadows: on this layer the
-        // scene still draws the grass and the outline camera cannot see it.
-        // Nothing else is lost -- grass casts no shadow and is never raycast.
+        // Never an outline occluder: the outline pass draws the scene with an
+        // override material, which would throw away the cut-out and the cull
+        // and leave a field of invisible cards eating the player's outline.
         this.mesh.layers.set(FX_NO_OCCLUDE_LAYER)
 
-        const dummy = new THREE.Object3D()
-        const colorVariants = new Float32Array(this.count)
-        const randomSeeds = new Float32Array(this.count)
-        this.instanceWorldPositions = new Float32Array(this.count * 3)
-
-        const halfSize = this.size * 0.5
-
-        const getNoise = (x, z) =>
-            Math.sin(x * this.noiseScale) * Math.cos(z * this.noiseScale) * 0.5 + 0.5
-
-        for (let i = 0; i < this.count; i++) {
-            let x, y, z
-
-            if (this.spawnPositions && i < this.spawnPositions.length) {
-                x = this.spawnPositions[i].x
-                y = this.spawnPositions[i].y
-                z = this.spawnPositions[i].z
-            } else if (!this.spawnPositions) {
-                x = this.position.x + (Math.random() * this.size - halfSize)
-                z = this.position.z + (Math.random() * this.size - halfSize)
-                y = this.position.y
-            } else {
-                break
-            }
-
-            // Random scale and rotation for natural look
-            const scaleY = 0.6 + Math.random() * 0.8
-            const scaleX = 0.7 + Math.random() * 0.6
-            const rotationY = Math.random() * Math.PI * 2
-
-            dummy.position.set(x, y, z)
-            dummy.rotation.set(0, rotationY, 0)
-            dummy.scale.set(scaleX, scaleY, scaleX)
-            dummy.updateMatrix()
-
-            this.mesh.setMatrixAt(i, dummy.matrix)
-            colorVariants[i] = getNoise(x, z) * 2.0
-            randomSeeds[i] = Math.random()
-
-            this.instanceWorldPositions[i * 3] = x
-            this.instanceWorldPositions[i * 3 + 1] = y
-            this.instanceWorldPositions[i * 3 + 2] = z
-        }
-
-        this.geometry.setAttribute('aColorVariant', new THREE.InstancedBufferAttribute(colorVariants, 1))
-        this.geometry.setAttribute('aRandomSeed', new THREE.InstancedBufferAttribute(randomSeeds, 1))
-        this.geometry.setAttribute('aInstanceWorldPos', new THREE.InstancedBufferAttribute(this.instanceWorldPositions, 3))
-
-        this.mesh.instanceMatrix.needsUpdate = true
         this.scene.add(this.mesh)
+        console.log(`🌿 Grass: ${this.gridSize}² = ${this.count} tufts, cell ${this.cellSize} m, radius ${this.viewRadius} m`)
+    }
+
+    /** Resize the window after radius / cell changes. */
+    _resize() {
+        this.uGrid.value = this.gridSize
+        this.uCell.value = this.cellSize
+        this.geometry.instanceCount = this.count
     }
 
     update() {
-        if (this.uTime) {
-            this.uTime.value = this.time.elapsed * 0.001
-        }
-        const character = this.experience.world.character
-        if (this.uCharacterPosition && character) {
-            this.uCharacterPosition.value.copy(character.position)
+        this.uTime.value = this.time.elapsed * 0.001
+        const env = this.experience.world.environment
+        this.uNight.value = env?.skyNightFactor?.value ?? 0
 
-            // Cull centre = WHAT THE CAMERA IS LOOKING AT, pushed `viewAhead`
-            // metres further along the same line.
-            //
-            // It used to be the character, and that is only the same thing
-            // while the camera is following him. Throw the frisbee and the
-            // camera leaves with the disc while the grass stays a disc around
-            // a player standing still: a couple of seconds into the flight the
-            // shot is past the 18 m radius and the ground underneath goes bare.
-            //
-            // smoothLookAt is maintained by every camera mode -- follow, aim,
-            // frisbee flight, the beach's fixed framing -- so this follows the
-            // shot everywhere instead of needing a branch per activity. In
-            // follow mode it lerps onto the character, so nothing changes there.
-            //
-            // uCharacterPosition above is deliberately NOT this: the blades
-            // part around the player's feet, wherever the camera happens to be.
-            const camera = this.experience.camera
-            const look = camera.smoothLookAt
-            const cam = camera.instance.position
-            let dx = look.x - cam.x
-            let dz = look.z - cam.z
-            const len = Math.hypot(dx, dz) || 1
+        const character = this.experience.world.character
+        if (character) this.uCharacterPosition.value.copy(character.position)
+
+        // View centre = what the camera looks at, pushed `viewAhead` metres
+        // further along the view. smoothLookAt is kept by every camera mode
+        // (follow, orbit, aim, frisbee flight...), so this follows the shot
+        // wherever it goes. The forward used here, and by the ellipse in the
+        // shader, is the camera's real one -- it orbits.
+        const camera = this.experience.camera
+        const cam = camera.instance
+        const look = camera.smoothLookAt
+        const e = cam.matrixWorld.elements
+        let dx = look.x - cam.position.x
+        let dz = look.z - cam.position.z
+        const len = Math.hypot(dx, dz)
+        if (len > 1e-4) {
             dx /= len; dz /= len
-            this.uViewCenter.value.set(
-                look.x + dx * this.viewAhead,
-                look.y,
-                look.z + dz * this.viewAhead
-            )
+        } else {
+            // Looking straight down: the camera's up points "forward".
+            const l = Math.hypot(e[4], e[6]) || 1
+            dx = e[4] / l; dz = e[6] / l
         }
-        this.uCharacterCullEnabled.value = this.enableCharacterCulling ? 1 : 0
-        this.uCullRadius.value = this.cullRadius
-        this.uCullEdgeSoftness.value = this.cullEdgeSoftness
-        this.uCullOffsetZ.value = this.cullOffsetZ
+        this.uViewForward.value.set(dx, dz)
+        this.uViewCenter.value.set(look.x + dx * this.viewAhead, look.z + dz * this.viewAhead)
+
+        this.uCamRight.value.set(e[0], e[1], e[2])
+        this.uCamUp.value.set(e[4], e[5], e[6])
+
+        this.uCullEnabled.value = this.enableCharacterCulling ? 1 : 0
         this.uCullAspectX.value = this.cullAspectX
         this.uGrassViewRadius.value = this.viewRadius
         this.uGrassViewFadeBand.value = this.viewFadeBand
     }
 
     setDebug() {
-        this.debugFolder = this.debug.ui.addFolder('Grass')
-        this.debugFolder.close()
+        const folder = this.debug.ui.addFolder('Grass')
+        folder.close()
+        this.debugFolder = folder
 
-        this.debugFolder.add(this, 'count').min(100).max(10000).step(100).name('Blade Count')
-            .onChange(() => {
-                if (this.spawnFunction) {
-                    this.spawnPositions = this.spawnFunction(this.count)
-                    this.count = Math.min(this.count, this.spawnPositions.length)
-                }
-                this.setMesh()
-            })
+        const grid = folder.addFolder('Rejilla y recorte')
+        grid.add(this, 'cellSize', 0.1, 0.6, 0.01).name('Celda (m)').onFinishChange(() => this._resize())
+        grid.add(this, 'viewRadius', 5, 40, 0.5).name('Radio visible').onFinishChange(() => this._resize())
+        grid.add(this, 'viewFadeBand', 0.5, 10, 0.5).name('Fundido del borde')
+        grid.add(this, 'viewAhead', 0, 20, 0.5).name('Adelanto de la vista')
+        grid.add(this, 'cullAspectX', 1, 3, 0.1).name('Aspecto lateral')
+        grid.add(this, 'enableCharacterCulling').name('Recorte circular')
+        grid.add(this.uThinStart, 'value', 0, 1, 0.01).name('Aclarado: desde')
+        grid.add(this.uThinAmount, 'value', 0, 1, 0.01).name('Aclarado: cuánto')
+        grid.add(this.uThinGrow, 'value', 0, 1.5, 0.01).name('Aclarado: crecen')
+        grid.add(this.uMinGrass, 'value', 0, 1, 0.01).name('Máscara mínima')
 
-        this.debugFolder.add(this, 'bladeWidth').min(0.04).max(0.8).step(0.01).name('Clump Width')
-            .onChange(() => { this.setGeometry(); this.setMesh() })
+        const tuft = folder.addFolder('Matas')
+        tuft.add(this.uTuftWidth, 'value', 0.05, 0.8, 0.01).name('Ancho')
+        tuft.add(this.uTuftHeight, 'value', 0.02, 0.5, 0.005).name('Alto')
+        tuft.add(this.uLobeRadius, 'value', 0.15, 0.8, 0.01).name('Radio de los lóbulos')
+        tuft.add(this.uLobeDrop, 'value', 0, 0.8, 0.01).name('Desnivel de los lóbulos')
+        tuft.add(this.uLean, 'value', 0, 1, 0.01).name('Inclinación hacia cámara')
+        tuft.add(this.uTipLift, 'value', 0.8, 1.4, 0.01).name('Punta más clara')
+        tuft.add(this.uShadeHeight, 'value', 0.05, 1, 0.01).name('Altura de la sombra')
+        tuft.add(this.uTuftVariation, 'value', 0, 0.3, 0.005).name('Variación por mata')
+        tuft.add(this.uAoAmount, 'value', 0, 1, 0.05).name('Oclusión recibida')
+        tuft.add(this.uSquashRadius, 'value', 0.1, 1.5, 0.05).name('Pisada: radio')
+        tuft.add(this.uSquashAmount, 'value', 0, 1, 0.05).name('Pisada: fuerza')
 
-        this.debugFolder.add(this, 'bladeHeight').min(0.05).max(1.5).step(0.01).name('Clump Height')
-            .onChange(() => { this.setGeometry(); this.setMesh() })
+        const breeze = folder.addFolder('Brisa (solo color)')
+        breeze.add(this.uBreezeStrength, 'value', 0, 0.6, 0.01).name('Intensidad')
+        breeze.add(this.uBreezeWavelength, 'value', 4, 80, 1).name('Separación (m)')
+        breeze.add(this.uBreezeSpeed, 'value', 0, 6, 0.05).name('Velocidad (m/s)')
+        breeze.add(this.uBreezeWidth, 'value', 0.02, 1, 0.01).name('Anchura')
+        breeze.add(this.uBreezeGustScale, 'value', 0.002, 0.05, 0.001).name('Escala de rachas')
 
-        this.debugFolder.add(this.uEmissionStrength, 'value', 0.1, 3.0, 0.01).name('Brightness')
-        this.debugFolder.add(this.uAoAmount, 'value', 0, 1, 0.05).name('Oclusión recibida')
-        this.debugFolder.add(this.uAlphaCutoff, 'value', 0.01, 0.6, 0.01).name('Alpha Cutoff')
-        this.debugFolder.add(this.uAlphaSoftness, 'value', 0.02, 0.5, 0.01).name('Alpha Softness')
-        this.debugFolder.add(this.uAOMix, 'value', 0.0, 1.0, 0.01).name('Root Darkness (AO)')
-        this.debugFolder.add(this.uBacklightStrength, 'value', 0.0, 1.5, 0.05).name('Backlight')
-        this.debugFolder.add(this.uWindStrength, 'value', 0.0, 0.4, 0.01).name('Wind Strength')
-        this.debugFolder.add(this.uWindSpeed, 'value', 0.1, 3.0, 0.1).name('Wind Speed')
-        this.debugFolder.add(this.uNoiseScale, 'value', 0.05, 5.0, 0.05).name('Patch Scale')
-        this.debugFolder.add(this.uDisplacementRadius, 'value', 0.3, 3.0, 0.1).name('Char Radius')
-        this.debugFolder.add(this.uDisplacementStrength, 'value', 0.0, 1.5, 0.05).name('Char Strength')
-        this.debugFolder.add(this, 'enableCharacterCulling').name('Circle Culling')
-        this.debugFolder.add(this, 'cullRadius', 1.0, 40.0, 0.5).name('Cull Radius')
-        this.debugFolder.add(this, 'cullEdgeSoftness', 0.05, 10.0, 0.1).name('Cull Edge Softness')
-        this.debugFolder.add(this, 'cullOffsetZ', -10.0, 10.0, 0.5).name('Cull Offset Z')
-        this.debugFolder.add(this, 'cullAspectX', 1.0, 3.0, 0.1).name('Cull Aspect X')
-        this.debugFolder.add(this, 'viewRadius', 5.0, 40.0, 0.5).name('View Radius')
-        this.debugFolder.add(this, 'viewFadeBand', 0.5, 10.0, 0.5).name('View Fade Band')
-        this.debugFolder.add(this, 'viewAhead', 0.0, 20.0, 0.5).name('View Ahead')
+        const stars = folder.addFolder('Estrellitas')
+        stars.add(this.uStarDensity, 'value', 0, 0.08, 0.001).name('Densidad')
+        stars.add(this.uStarSize, 'value', 0.02, 0.3, 0.005).name('Tamaño')
+        stars.add(this.uStarGlow, 'value', 0, 3, 0.05).name('Brillo de noche')
+        stars.add(this.uStarTwinkleSpeed, 'value', 0, 8, 0.1).name('Parpadeo')
+        stars.addColor({ c: '#' + this.uStarColor.value.getHexString() }, 'c').name('Pétalos')
+            .onChange((v) => this.uStarColor.value.set(v))
+        stars.addColor({ c: '#' + this.uStarCenter.value.getHexString() }, 'c').name('Centro')
+            .onChange((v) => this.uStarCenter.value.set(v))
+    }
 
-        this.debugFolder.addColor({ value: this.uColorRoot.value }, 'value').name('Root Color')
-            .onChange(v => this.uColorRoot.value.copy(v))
-        this.debugFolder.addColor({ value: this.uColorMid.value }, 'value').name('Mid Color')
-            .onChange(v => this.uColorMid.value.copy(v))
-        this.debugFolder.addColor({ value: this.uColorTip.value }, 'value').name('Tip Color')
-            .onChange(v => this.uColorTip.value.copy(v))
-        this.debugFolder.addColor({ value: this.uBacklightColor.value }, 'value').name('Backlight Color')
-            .onChange(v => this.uBacklightColor.value.copy(v))
+    dispose() {
+        if (this.mesh) this.scene.remove(this.mesh)
+        this.geometry?.dispose()
+        this.material?.dispose()
     }
 }

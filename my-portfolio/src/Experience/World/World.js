@@ -255,43 +255,26 @@ export default class World {
     }
 
     setupGrass() {
-        // Get grass spawn positions from the patio ground meshes
-        const grassCount = this.experience.quality.grassCount
-        const spawnPositions = this.patioScene.getGrassSpawnPositions(grassCount)
-
-        if (spawnPositions.length > 0) {
-            // Calculate bounding box of spawn positions
-            const bbox = new THREE.Box3()
-            for (const pos of spawnPositions) {
-                bbox.expandByPoint(new THREE.Vector3(pos.x, pos.y, pos.z))
-            }
-            const center = new THREE.Vector3()
-            bbox.getCenter(center)
-            const size = new THREE.Vector3()
-            bbox.getSize(size)
-
-            const isLow = this.experience.quality.isLow
-            this.grass = new Grass({
-                size: Math.max(size.x, size.z),
-                count: spawnPositions.length,
-                position: new THREE.Vector3(center.x, center.y, center.z),
-                spawnPositions: spawnPositions,
-                bladeWidth: 0.35,
-                bladeHeight: 0.38,
-                cullAspectX: isLow ? 1.8 : 1.0,
-                viewRadius: this.experience.quality.grassViewRadius,
-                viewFadeBand: 4.0,
-                viewAhead: this.experience.quality.grassViewAhead,
-                spawnFunction: (count) => this.patioScene.getGrassSpawnPositions(count)
-            })
-        } else {
-            // Fallback: place grass in a default area
-            this.grass = new Grass({
-                size: 10,
-                count: 3000,
-                position: new THREE.Vector3(0, 0, 0)
-            })
+        // The lawn's tufts stand on the floor's grass field (height + mask)
+        // and take their colour from its palette bake -- see Grass.js.
+        const floor = this.patioScene?.pieces?.floor
+        const field = floor?.getGrassField?.()
+        if (!field || !floor.bakedGrass) {
+            console.warn('Grass: no floor grass field, the lawn has no tufts')
+            return
         }
+
+        const q = this.experience.quality
+        this.grass = new Grass({
+            field,
+            palette: floor.bakedGrass,
+            floorUniforms: floor.uniforms,
+            cellSize: q.grassCellSize,
+            viewRadius: q.grassViewRadius,
+            viewFadeBand: 3.0,
+            viewAhead: q.grassViewAhead,
+            cullAspectX: q.isLow ? 1.8 : 1.0
+        })
     }
 
     setupMeadowDecor() {

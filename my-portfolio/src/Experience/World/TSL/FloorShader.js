@@ -28,7 +28,7 @@ import {
     smoothstep, clamp, mix, dot,
     min, max, sqrt, If, sRGBTransferEOTF
 } from 'three/tsl'
-import { fbm, colorRamp } from './NoiseNodes.js'
+import { fbm, snoise } from './NoiseNodes.js'
 
 // ── Hash helpers (shared with GroundShader) ─────────────────────────────────
 const hash21 = Fn(([p]) => {
@@ -106,43 +106,50 @@ const voronoiDistToEdge = Fn(([p]) => {
 
 // ── Reusable nodes ─────────────────────────────────────────────────────────
 /**
- * The procedural grass colour at a world position.
+ * The lawn's tone at a world position: two or three flat greens in large soft
+ * blotches, the look of Petit Planet's meadows.
+ *
+ * Not a gradient. The fBM is POSTERISED into deep / mid / light with narrow
+ * transitions, because the painted look is made of flat areas of colour that
+ * meet at an edge, not of a smooth ramp. Two things shape that edge:
+ *
+ *   - a domain warp, so the blotches come out lobed and cloud-like instead of
+ *     the round-ish contours raw fBM gives;
+ *   - a fine "scallop" noise added before the threshold, roughly the size of a
+ *     grass tuft, so where two tones meet the border is a row of bumps rather
+ *     than a clean contour line. The tufts in Grass.js take their colour from
+ *     this same function at their root, so they draw those bumps out into the
+ *     tufted, scalloped edge of the reference.
+ *
+ * The result is the TONE, unshaded. The floor multiplies it by
+ * uGrassGroundShade (the ground is the shade between the tufts); the tufts
+ * read it raw at their tips and shade toward that same value at their base,
+ * which is why blade and ground meet without a seam.
  *
  * `wp` defaults to the fragment's own position; the floor's bake passes the
  * position a texel of the bake texture stands for instead -- see
  * Floor._bakeGrassPalette.
  */
 export const grassPalette = (uniforms, wp = vertexStage(positionWorld)) => {
-    const { uScale, uGrassMicroScale } = uniforms
     return Fn(() => {
-        // 1. World-space UVs (planar mapping on XZ)
-        const grassP = wp.mul(uScale).xz
-        const microP = wp.mul(uScale).mul(uGrassMicroScale).xz
+        const p = wp.xz.mul(uniforms.uScale).toVar()
 
-        // 2. Sample noise
-        const largeFBM = fbm(grassP)
-
-        // Map FBM [-1..1] → [0..1] normalised for the color ramp
-        const noiseN = clamp(largeFBM.div(1.875).mul(0.5).add(0.5), 0.0, 1.0)
-        const largePatchColor = colorRamp(
-            largeFBM,
-            uniforms.uGrassColor0, uniforms.uGrassColor1,
-            uniforms.uGrassColor2, uniforms.uGrassColor3,
-            uniforms.uGrassRampStop1, uniforms.uGrassRampStop2
+        // Domain warp: bends the blotches into lobes.
+        const warp = vec2(
+            snoise(p.mul(0.7).add(vec2(17.3, 3.1))),
+            snoise(p.mul(0.7).add(vec2(-5.7, 11.9)))
         )
+        const n = fbm(p.add(warp.mul(uniforms.uGrassWarp)))
 
-        // Micro variation (AO and sun highlights)
-        const microFBM = fbm(microP)
-        const microN = clamp(microFBM.div(1.875).mul(0.5).add(0.5), 0.0, 1.0)
+        // Scallops on the threshold, sized in metres (independent of uScale).
+        const scallop = snoise(wp.xz.mul(uniforms.uGrassScallopScale))
+        const v = n.add(scallop.mul(uniforms.uGrassScallopAmp))
 
-        const aoFactor = float(1.0).sub(microN).mul(uniforms.uGrassAOStrength)
-        const sunFactor = smoothstep(0.6, 1.0, microN).mul(uniforms.uGrassSunStrength)
+        const e = uniforms.uGrassEdge
+        const toMid = smoothstep(uniforms.uGrassRampStop1.sub(e), uniforms.uGrassRampStop1.add(e), v)
+        const toLight = smoothstep(uniforms.uGrassRampStop2.sub(e), uniforms.uGrassRampStop2.add(e), v)
 
-        const grassColor = largePatchColor.toVar()
-        grassColor.assign(mix(uniforms.uGrassSoilColor, grassColor, float(1.0).sub(aoFactor)))
-        grassColor.addAssign(vec3(sunFactor.mul(0.12), sunFactor.mul(0.18), sunFactor.mul(0.04)))
-
-        return grassColor
+        return mix(mix(uniforms.uGrassColor0, uniforms.uGrassColor1, toMid), uniforms.uGrassColor2, toLight)
     })()
 }
 
@@ -209,11 +216,13 @@ export function createFloorColorNode(uniforms, options = {}) {
     // bake has mipmaps, and a mipmapped sample needs derivatives, which are
     // only defined in uniform control flow -- Firefox's WGSL enforces that.
     let bakedSample = null
-    const grassAt = () => bakedSample ?? grassPalette(uniforms)
+    // The ground under the lawn is the SHADE between the tufts: the tone, a
+    // little darker. Grass.js shades each tuft's base to exactly this value.
+    const grassAt = () => (bakedSample ?? grassPalette(uniforms)).mul(uniforms.uGrassGroundShade)
 
     return Fn(() => {
         if (mode === 'grass') {
-            return vec4(grassPalette(uniforms), 1.0)
+            return vec4(grassPalette(uniforms).mul(uniforms.uGrassGroundShade), 1.0)
         }
         if (mode === 'dirt') {
             return vec4(dirtPalette(uniforms), 1.0)
