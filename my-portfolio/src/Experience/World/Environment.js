@@ -132,8 +132,9 @@ const MIN_SHADOW_ELEVATION = 0.30
 
 /**
  * The moon: a soft, warm, pale-yellow disc (Petit Planet's), no longer the
- * flat blue-white of the old dot stars. Centre and rim, in linear RGB; the
- * centre runs a little over 1.0 so the bloom gives it a glow when it runs.
+ * flat blue-white of the old dot stars. Centre and rim, in linear RGB. Both
+ * are over the bloom threshold, so on nights the bloom runs (it does while
+ * the lamps are lit) the disc gets a soft bright edge on top of its halo.
  */
 // Solved back through ACES and the grade, like the night sky colours: these
 // land on screen as #fff6c0 and #ffeeaa. (1.1, 1.04, 0.8) came out white.
