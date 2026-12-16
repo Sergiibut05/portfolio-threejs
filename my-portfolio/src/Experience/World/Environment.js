@@ -609,7 +609,7 @@ export default class Environment {
         // across, about half the moon as in the reference), brightness of the
         // body and of the halo drawn here.
         this.uBigStarCells = uniform(4)
-        this.uBigStarFill = uniform(0.55)
+        this.uBigStarFill = uniform(0.65)
         this.uBigStarSize = uniform(0.032)
         this.uBigStarBrightness = uniform(1.0)
         this.uBigStarGlow = uniform(1.0)
@@ -708,8 +708,9 @@ export default class Environment {
                 const starDir = this.uStarMatrix.mul(viewDir)
                 const pole = vec3(STAR_POLE.x, STAR_POLE.y, STAR_POLE.z)
 
-                // Fewer and dimmer toward the horizon, nothing below it.
-                const horizon = smoothstep(float(-0.02), float(0.30), viewDir.y)
+                // Nothing below the horizon (over the sea there is no terrain
+                // to hide them). Fewer/dimmer toward it is per star, inside.
+                const horizon = smoothstep(float(-0.03), float(0.0), viewDir.y)
 
                 const small = smallStars({
                     dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
@@ -717,16 +718,17 @@ export default class Environment {
                     brightness: this.uStarBrightness, twinkle: this.uStarTwinkle
                 }).mul(smoothstep(float(0.20), float(0.85), this.skyNightFactor))
 
-                // The big ones come out last, once it is properly dark. They
-                // do their own horizon (by their centre), see bigStars.
-                const appear = smoothstep(float(0.40), float(0.95), this.skyNightFactor)
+                // The big ones come out last, once it is properly dark, and
+                // they GROW in rather than fade in (see bigStars). They do
+                // their own horizon too, by their centre.
+                const appear = smoothstep(float(0.40), float(0.90), this.skyNightFactor)
                 const big = bigStars({
                     dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
                     cells: this.uBigStarCells, fill: this.uBigStarFill, size: this.uBigStarSize,
                     brightness: this.uBigStarBrightness, glowAmount: this.uBigStarGlow, appear
-                }).mul(smoothstep(float(0.40), float(0.75), this.skyNightFactor))
+                }).mul(smoothstep(float(0.40), float(0.55), this.skyNightFactor))
 
-                light.assign(small.mul(horizon).add(big))
+                light.assign(small.add(big).mul(horizon))
             })
             return light
         })()

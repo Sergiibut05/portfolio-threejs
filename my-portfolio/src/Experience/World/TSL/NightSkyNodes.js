@@ -147,11 +147,14 @@ export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, siz
     // cell of margin for the star and its glow; with much less jitter than
     // this the grid starts to show through as a lattice.
     const center = toDir(cell.add(0.5).add(h1.yz.sub(0.5).mul(0.6)))
-    // Thinner toward the horizon: by the star's WORLD elevation, so a star
-    // is either there or not, never cut through.
+    // Fewer, smaller and dimmer toward the horizon, all by the star's WORLD
+    // elevation (its centre), so a star is never cut through by the fade.
+    const elevation = dot(center, worldUp)
     const thinning = mix(float(0.35), float(1.0),
-        smoothstep(float(0.0), float(0.45), dot(center, worldUp)))
+        smoothstep(float(0.0), float(0.45), elevation))
     const present = step(h1.x, fill.mul(thinning))
+    const lowSize = mix(float(0.55), float(1.0), smoothstep(float(0.0), float(0.30), elevation))
+    const lowLevel = smoothstep(float(-0.03), float(0.12), elevation)
 
     // Type: dot (45%), twinkle (30%), five-pointed (25%).
     const isDot = step(h2.x, 0.45)
@@ -168,7 +171,7 @@ export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, siz
     // twinkles more than the rest.
     const wave = sin(time.mul(mix(float(1.1), float(2.6), h2.w)).add(h2.w.mul(43.0)))
     const swing = twinkle.mul(mix(float(0.10), float(0.22), isSparkle))
-    const radius = sizeCells.mul(cellAngle).mul(size).mul(wave.mul(swing).add(1.0))
+    const radius = sizeCells.mul(cellAngle).mul(size).mul(wave.mul(swing).add(1.0)).mul(lowSize)
 
     // Gentle random tilt, so they do not all stand to attention.
     const q = rotate2(tangentCoords(dir, center, pole).div(radius), h2.y.sub(0.5).mul(0.7))
@@ -193,7 +196,7 @@ export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, siz
     const paleYellow = vec3(2.08, 1.10, 0.14)
     const color = mix(warmWhite, paleYellow, h2.z)
     const level = mix(float(0.45), float(1.0), h1.w).mul(mix(float(1.0), float(0.7), isDot))
-        .mul(wave.mul(twinkle).mul(0.25).add(1.0))
+        .mul(wave.mul(twinkle).mul(0.25).add(1.0)).mul(lowLevel)
 
     return color.mul(body.add(glow).mul(edgeFade)).mul(level).mul(brightness).mul(present)
 }
@@ -216,17 +219,19 @@ export function bigStars({ dir, pole, worldUp, pxAngle, time, cells, fill, size,
     const center = toDir(cell.add(0.5).add(h1.yz.sub(0.5).mul(0.4)))
     // Only up in the sky, above about 10 degrees, judged by the CENTRE's
     // world elevation (the field turns) so none is ever cut by the horizon.
-    // The band is narrow on purpose: a big star half faded out is orange at
-    // a third strength over bright blue, which reads as a pink ghost. As the
-    // field turns, one crossing it still fades over several seconds.
+    //
+    // They come and go by SIZE, never by fading. A big star at half strength
+    // is dim orange added over bright blue, and that reads as a pink-lavender
+    // ghost -- which is what every one crossing the horizon band, and every
+    // one coming out at dusk, looked like. Shrunk instead, it is always a
+    // proper little yellow star, just smaller: it sets, and it pops out.
     const elevation = dot(center, worldUp)
-    const present = step(h1.x, fill).mul(smoothstep(float(0.16), float(0.20), elevation))
+    const scale = smoothstep(float(0.12), float(0.24), elevation).mul(appear)
+    const present = step(h1.x, fill).mul(step(0.02, scale))
 
     const breathe = sin(time.mul(mix(float(0.6), float(1.1), h2.x)).add(h2.y.mul(31.0)))
-    // Coming out at dusk they GROW in as well as brighten, so the in-between
-    // is a smaller star rather than a see-through one.
     const radius = size.mul(mix(float(0.75), float(1.25), h1.w)).mul(breathe.mul(0.05).add(1.0))
-        .mul(mix(float(0.45), float(1.0), appear))
+        .mul(scale.max(0.02))
 
     const local = tangentCoords(dir, center, pole)
     const q = rotate2(local.div(radius), h2.z.sub(0.5).mul(0.8))
