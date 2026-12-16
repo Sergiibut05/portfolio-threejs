@@ -2,10 +2,11 @@ import * as THREE from 'three'
 import Experience from '../Experience.js'
 import {
     uniform, mix, positionWorld, cameraPosition, smoothstep, vec2, vec3, float,
-    floor, fract, step, texture, time, If, Fn, vec4,
+    step, texture, time, If, Fn, vec4, length, exp, fwidth,
     cameraProjectionMatrix, modelViewMatrix, positionLocal
 } from 'three/tsl'
-import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
+import { smoothNoiseTexture } from './TSL/NoiseNodes.js'
+import { smallStars, bigStars, tangentCoords } from './TSL/NightSkyNodes.js'
 import { dayNightTint, dayNightLitTint } from './DayNight.js'
 import { addBloomSource, FX_NO_OCCLUDE_LAYER, SHADOW_ONLY_LAYER } from '../Renderer.js'
 import { setDefaultLightingSources } from './scene/DefaultLighting.js'
@@ -129,8 +130,28 @@ const _shadowCenter = new THREE.Vector3()
  */
 const MIN_SHADOW_ELEVATION = 0.30
 
-/** The white the stars are, and therefore the white the moon is. */
-const STAR_WHITE = new THREE.Color(0.95, 0.97, 1.0)
+/**
+ * The moon: a soft, warm, pale-yellow disc (Petit Planet's), no longer the
+ * flat blue-white of the old dot stars. Centre and rim, in linear RGB; the
+ * centre runs a little over 1.0 so the bloom gives it a glow when it runs.
+ */
+// Solved back through ACES and the grade, like the night sky colours: these
+// land on screen as #fff6c0 and #ffeeaa. (1.1, 1.04, 0.8) came out white.
+const MOON_CENTER = new THREE.Color().setRGB(2.43, 1.60, 0.20)
+const MOON_RIM = new THREE.Color().setRGB(2.09, 1.10, 0.15)
+/**
+ * The moon's halo is NOT yellow. In the reference it is the sky itself
+ * getting lighter around the moon, pale blue (#85ace3 right at the rim). A
+ * warm halo added over navy came out a muddy brown-purple.
+ */
+const MOON_HALO = new THREE.Color().setRGB(0.50, 0.62, 0.90)
+
+/**
+ * The axis the star field turns about through the night: tilted off the
+ * zenith like a real celestial pole, so the turn reads as the sky wheeling
+ * rather than a turntable. Stars are also drawn "upright" toward it.
+ */
+const STAR_POLE = new THREE.Vector3(0.30, 1.0, -0.25).normalize()
 
 /**
  * Day/night keyframes over a normalized day [0..1):
@@ -141,7 +162,14 @@ const CYCLE_STOPS = [
     // Each phase carries its own grading tint (`tint` + `tintStrength`) that is
     // multiplied onto the scene materials, plus the sky/light palette.
     // --- Deep night (kept readable: bluish, never pitch black) ---
-    { name: 'Midnight', t: 0.00, top: '#0a1230', bottom: '#1a2348', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
+    // The night sky is Petit Planet's: deep navy overhead, opening up to a
+    // clear mid blue at the horizon. Those hexes are NOT what lands on
+    // screen -- ACES and the grade sit in between -- they were solved
+    // backwards from the screen colours wanted: about #0a1640 at the zenith,
+    // #0f4994 a third of the way up and #2470c0 at the horizon. The bottom
+    // colour is that bright because the gradient only gives it 38% weight
+    // even at the horizon.
+    { name: 'Midnight', t: 0.00, top: '#222a49', bottom: '#4b97f3', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
       sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#41507f', ambInt: 0.62,
       hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.55, moonInt: 0.60, nightFactor: 1.00,
       tint: '#666f8f', tintStrength: 0.87 },
@@ -181,7 +209,7 @@ const CYCLE_STOPS = [
       hemiSky: '#48548e', hemiGround: '#5e5366', hemiInt: 0.52, moonInt: 0.28, nightFactor: 0.55,
       tint: '#685f77', tintStrength: 0.87 },
     // --- Night falls ---
-    { name: 'Night', t: 0.90, top: '#0c1430', bottom: '#1a2346', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
+    { name: 'Night', t: 0.90, top: '#232b4b', bottom: '#4890e8', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
       sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#41507f', ambInt: 0.60,
       hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.54, moonInt: 0.50, nightFactor: 0.95,
       tint: '#394b8e', tintStrength: 0.87 }
@@ -224,7 +252,10 @@ export default class Environment {
             windowsOverride: 'auto',
             sunAzimuthDeg: 180,
             moonAzimuthDeg: 180,
-            sunArcTilt: 0.45
+            sunArcTilt: 0.45,
+            // Turns of the star field per whole day. 0.15 is about 22 degrees
+            // over the night: a wheel you notice only if you stop and watch.
+            starSpin: 0.15
         }
 
         // Reusable scratch objects (no per-frame allocation)
@@ -474,11 +505,10 @@ export default class Environment {
         this.skySunHaloIntensity = uniform(0.35)
         this.skySunHaloSharpness = uniform(7.0)
 
-        // Moon (night)
-        // The same white the stars are drawn in, on purpose: they are the
-        // same kind of light in this sky, and two constants would drift apart
-        // the first time either was tweaked. See STAR_WHITE.
-        this.skyMoonColor = uniform(STAR_WHITE.clone())
+        // Moon (night): warm pale yellow, centre to rim. See MOON_CENTER.
+        this.skyMoonColor = uniform(MOON_CENTER.clone())
+        this.skyMoonRimColor = uniform(MOON_RIM.clone())
+        this.skyMoonHaloColor = uniform(MOON_HALO.clone())
         this.skyMoonDirection = uniform(new THREE.Vector3(0, -1, 0))
         this.skyMoonIntensity = uniform(0.0)
         /**
@@ -492,7 +522,13 @@ export default class Environment {
          * is roughly ten times the real moon and about right for a sky this
          * stylised.
          */
-        this.uMoonRadius = uniform(0.085)
+        this.uMoonRadius = uniform(0.075)
+        /** The wide soft glow around it, as in the reference: how bright and
+         *  how far out (in moon radii). Additive over the sky. */
+        this.uMoonHaloIntensity = uniform(0.45)
+        this.uMoonHaloSize = uniform(1.4)
+        /** Faint darker patches on the disc, 0 = a clean disc. */
+        this.uMoonPatches = uniform(0.25)
 
         // ─── Clouds ──────────────────────────────────────────────────────
         //
@@ -554,13 +590,43 @@ export default class Environment {
         this.uCloudBrightness = uniform(1.12)
         this._cloudEase = 0
 
-        // Stars (fades in at night)
+        // ─── Night sky ───────────────────────────────────────────────────
+        //
+        // Petit Planet's night: lots of small warm stars -- dots, ✦ twinkles
+        // and little five-pointed ones -- a few big puffy glowing stars, and
+        // a soft yellow moon with a wide halo. All of it is arithmetic on a
+        // hashed grid, see TSL/NightSkyNodes.js.
         this.skyNightFactor = uniform(0.0)
-        this.skyStarScale = uniform(55.0)      // grid density
-        this.skyStarThreshold = uniform(0.90)  // higher = fewer stars
-        this.skyStarSize = uniform(0.10)       // dot radius (in cell units)
+        // Small stars. Cells per cube-face edge (whole number), the share of
+        // cells that hold a star, a size multiplier, brightness and how much
+        // they twinkle.
+        this.uStarCells = uniform(30)
+        this.uStarFill = uniform(0.45)
+        this.uStarSize = uniform(1.0)
+        this.uStarBrightness = uniform(1.0)
+        this.uStarTwinkle = uniform(1.0)
+        // Big puffy stars. Angular radius in radians (0.032 = 3.7 degrees
+        // across, about half the moon as in the reference), brightness of the
+        // body and of the halo drawn here.
+        this.uBigStarCells = uniform(4)
+        this.uBigStarFill = uniform(0.55)
+        this.uBigStarSize = uniform(0.032)
+        this.uBigStarBrightness = uniform(1.0)
+        this.uBigStarGlow = uniform(1.0)
+        // The whole field turns slowly about a tilted pole as the night goes
+        // by -- fixed to the sky, not to the screen. Driven by timeOfDay in
+        // _applyTimeOfDay; worldUp is the zenith expressed in star space.
+        this.uStarMatrix = uniform(new THREE.Matrix3())
+        this.uStarWorldUp = uniform(new THREE.Vector3(0, 1, 0))
+        this._starRotation = new THREE.Matrix4()
 
         const viewDir = positionWorld.sub(cameraPosition).normalize()
+        // How big one pixel is, in radians of sky. Taken here, outside every
+        // branch: derivatives inside non-uniform control flow are not allowed
+        // in WGSL, and Firefox does not relax that rule (see CLAUDE.md). It
+        // is continuous across the star grid's cells and cube faces, unlike
+        // anything derived from the cell coordinates.
+        const pxAngle = length(fwidth(viewDir)).mul(0.7)
 
         // Vertical gradient
         const height01 = viewDir.y.mul(0.5).add(0.5).add(this.skyHorizonOffset).clamp(0.0, 1.0)
@@ -573,45 +639,39 @@ export default class Environment {
         const sunHalo = sunDot.pow(this.skySunHaloSharpness).mul(this.skySunHaloIntensity)
         const sunContribution = this.skySunColor.mul(sunDisk.add(sunHalo))
 
-        // Moon disk + tiny glow
-        // A clean disc, drawn where the moon actually is.
-        //
-        // It was pow(dot, 900) once, which is a disc only by accident: a power
-        // curve has no edge, so it was a smudge that blurred further the
-        // dimmer it got, and where it finally stopped was pure aliasing. Then
-        // it was a texture, which had a real edge but read as a photograph
-        // pasted into a sky made of flat colour. This is the shape the rest of
-        // the sky is made of.
-        //
-        // Build a little 2D frame around the moon's direction, and the view
-        // direction's distance from the centre in that frame -- divided by the
-        // angular radius -- is 1 exactly at the rim. The epsilon matters: with
-        // the moon at the zenith its direction is parallel to world up, their
-        // cross product is zero, and normalising that paints NaN across the
-        // whole sky.
+        // ─── Moon ───────────────────────────────────────────────────────
+        // A disc drawn where the moon actually is, in a little 2D frame around
+        // its direction: the distance from the centre in that frame, divided
+        // by the angular radius, is 1 exactly at the rim. (It was pow(dot,
+        // 900) once, which has no edge at all, and then a texture, which read
+        // as a photograph pasted into a sky of flat colour.)
         const moonDir = this.skyMoonDirection.normalize()
-        const moonDot = viewDir.dot(moonDir).max(0.0)
-        const moonGlow = moonDot.pow(float(16.0)).mul(this.skyMoonIntensity).mul(0.12)
-        // The halo still ADDS -- it is light scattered around the moon, and
-        // scattered light is additive. The disc itself is not: see below.
-        const moonHalo = this.skyMoonColor.mul(moonGlow)
-
-        const moonRight = vec3(0.0, 1.0, 0.0).cross(moonDir)
-            .add(vec3(1e-5, 0.0, 0.0)).normalize()
-        const moonUp = moonDir.cross(moonRight)
-        const moonOffset = vec2(
-            viewDir.dot(moonRight).div(this.uMoonRadius),
-            viewDir.dot(moonUp).div(this.uMoonRadius)
-        ).length()
-
-        // Soft only over the last 6% of the radius: enough to keep the rim
-        // from stair-stepping, not enough to turn it back into a smudge.
-        const moonEdge = smoothstep(float(1.0), float(0.94), moonOffset)
+        const moonLocal = tangentCoords(viewDir, moonDir, vec3(0.0, 1.0, 0.0))
+            .div(this.uMoonRadius)
+        const moonOffset = length(moonLocal)
 
         // Only the hemisphere the moon is in. Without this the ANTIPODE sits
         // at offset 0 too -- dead centre of the disc -- and a second moon
         // rises on the opposite side of the sky.
         const facingMoon = step(float(0.0), viewDir.dot(moonDir))
+
+        // The halo ADDS -- it is light scattered around the moon, and
+        // scattered light is additive. A bright ring plus a wider wash,
+        // measured in moon radii from the rim. The disc itself is not
+        // additive: see below.
+        const moonOut = moonOffset.sub(1.0).max(0.0).div(this.uMoonHaloSize)
+        const moonHaloShape = exp(moonOut.mul(-2.5)).mul(0.6)
+            .add(exp(moonOut.mul(-0.8)).mul(0.4))
+        const moonHalo = this.skyMoonHaloColor
+            .mul(moonHaloShape)
+            .mul(this.uMoonHaloIntensity)
+            .mul(this.skyMoonIntensity.div(0.6).min(1.0))
+            .mul(facingMoon)
+
+        // A slightly soft rim (8% of the radius) plus a pixel of antialiasing,
+        // so it is soft by design and never stair-steps however small it is.
+        const moonAA = pxAngle.div(this.uMoonRadius)
+        const moonEdge = smoothstep(float(1.0).add(moonAA), float(0.92).sub(moonAA), moonOffset)
 
         // Coverage is about being THERE, not about being bright. The intensity
         // keyframes peak at 0.60, so folding them straight into the coverage
@@ -620,25 +680,57 @@ export default class Environment {
         // by day.
         const moonCoverage = moonEdge.mul(facingMoon)
             .mul(smoothstep(float(0.0), float(0.25), this.skyMoonIntensity))
-        const moonSurface = this.skyMoonColor
 
-        // Stars: round dots on a hashed grid, only above the horizon at night.
-        // Project the sky dome onto a plane, split into cells, and drop one
-        // randomly-placed round dot per "lit" cell (no streaks, just points).
-        const upMask = smoothstep(0.0, 0.18, viewDir.y)
-        const starProj = vec2(viewDir.x, viewDir.z)
-            .div(viewDir.y.abs().add(0.35))
-            .mul(this.skyStarScale)
-        const cell = floor(starProj)
-        const cellFract = fract(starProj)
-        const cellRandom = texture(hashTexture, cell.mul(1 / 256).add(0.5 / 256))
-        const hasStar = step(this.skyStarThreshold, cellRandom.r)
-        // Random dot position inside the cell, kept away from edges (0.25..0.75)
-        const starCenter = vec2(0.25, 0.25).add(vec2(cellRandom.g, cellRandom.b).mul(0.5))
-        const starDist = cellFract.sub(starCenter).length()
-        const starDot = smoothstep(this.skyStarSize, float(0.0), starDist)
-        const stars = starDot.mul(hasStar).mul(cellRandom.a).mul(upMask).mul(this.skyNightFactor)
-        const starContribution = vec3(STAR_WHITE.r, STAR_WHITE.g, STAR_WHITE.b).mul(stars)
+        // Warm centre to a deeper yellow rim, and a few very faint darker
+        // patches -- fixed soft blobs in the disc's own frame, no texture.
+        const patch = (x, y, r, w) =>
+            smoothstep(float(r), float(r * 0.35), length(moonLocal.sub(vec2(x, y)))).mul(w)
+        const patches = patch(-0.30, 0.22, 0.34, 1.0)
+            .add(patch(0.34, -0.12, 0.24, 0.8))
+            .add(patch(0.02, -0.48, 0.26, 0.6))
+            .add(patch(0.42, 0.44, 0.16, 0.7))
+            .add(patch(-0.52, -0.30, 0.15, 0.5))
+        const moonSurface = mix(this.skyMoonRimColor, this.skyMoonColor,
+            smoothstep(float(1.0), float(0.15), moonOffset))
+            .mul(float(1.0).sub(patches.min(1.0).mul(this.uMoonPatches)))
+
+        // ─── Stars ──────────────────────────────────────────────────────
+        // Looked up in STAR space (the view direction turned by the field's
+        // slow rotation), so they are pinned to the sky dome: the camera can
+        // move and turn freely and nothing swims.
+        //
+        // Inside a branch on a UNIFORM, so by day the GPU skips the lot. Not a
+        // per-pixel branch: every pixel of the draw takes the same side, which
+        // is what keeps it legal around the derivatives taken above.
+        const starLight = Fn(() => {
+            const light = vec3(0.0).toVar()
+            If(this.skyNightFactor.greaterThan(0.02), () => {
+                const starDir = this.uStarMatrix.mul(viewDir)
+                const pole = vec3(STAR_POLE.x, STAR_POLE.y, STAR_POLE.z)
+
+                // Fewer and dimmer toward the horizon, nothing below it.
+                const horizon = smoothstep(float(-0.02), float(0.30), viewDir.y)
+
+                const small = smallStars({
+                    dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
+                    cells: this.uStarCells, fill: this.uStarFill, size: this.uStarSize,
+                    brightness: this.uStarBrightness, twinkle: this.uStarTwinkle
+                }).mul(smoothstep(float(0.20), float(0.85), this.skyNightFactor))
+
+                // The big ones come out last, once it is properly dark. They
+                // do their own horizon (by their centre), see bigStars.
+                const appear = smoothstep(float(0.40), float(0.95), this.skyNightFactor)
+                const big = bigStars({
+                    dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
+                    cells: this.uBigStarCells, fill: this.uBigStarFill, size: this.uBigStarSize,
+                    brightness: this.uBigStarBrightness, glowAmount: this.uBigStarGlow, appear
+                }).mul(smoothstep(float(0.40), float(0.75), this.skyNightFactor))
+
+                light.assign(small.mul(horizon).add(big))
+            })
+            return light
+        })()
+        const starContribution = starLight
 
         // ─── Clouds ─────────────────────────────────────────────────────
         // Two octaves of the smooth noise, drifting at different speeds so the
@@ -774,6 +866,20 @@ export default class Environment {
         // street lamps share the curve below) and the sun's disc, which runs
         // well over 1.0 whenever it is in frame. See addBloomSource.
         const sunProbe = new THREE.Sphere(new THREE.Vector3(), 0.15)
+        // And the night sky: the big stars' cores and the moon's centre run
+        // over 1.0. Their halos are drawn in the sky shader, so they glow
+        // without this; it only asks for the bloom's extra softness while it
+        // is dark and some sky is in frame (the follow camera looks down, so
+        // usually there is none).
+        const camForward = new THREE.Vector3()
+        addBloomSource((frustum, camera) => {
+            if (this.skyNightFactor.value < 0.45) return false
+            camera.getWorldDirection(camForward)
+            const topRay = Math.asin(THREE.MathUtils.clamp(camForward.y, -1, 1)) +
+                THREE.MathUtils.degToRad(camera.fov ?? 50) * 0.6
+            return topRay > 0.02
+        })
+
         addBloomSource((frustum, camera) => {
             if (this.lampFactor > 0 || this.windowFactor > 0) return true
             if (this.skySunDiskIntensity.value <= 0.01) return false
@@ -826,6 +932,11 @@ export default class Environment {
         this.skyMoonIntensity.value = lerp(a.moonInt, b.moonInt, f)
         const nightFactor = lerp(a.nightFactor, b.nightFactor, f)
         this.skyNightFactor.value = nightFactor
+
+        // --- Star field rotation: a slow wheel about STAR_POLE ---
+        this._starRotation.makeRotationAxis(STAR_POLE, t * TWO_PI * this.params.starSpin)
+        this.uStarMatrix.value.setFromMatrix4(this._starRotation)
+        this.uStarWorldUp.value.set(0, 1, 0).applyMatrix3(this.uStarMatrix.value)
 
         // --- Sun direction from time of day ---
         // angle: t=0.25 -> elevation 0 (sunrise), t=0.50 -> elevation +1 (noon)
@@ -1115,8 +1226,15 @@ export default class Environment {
         moon.add(this.params, 'moonAzimuthDeg', -180, 180, 1).name('Direction (azimuth °)')
             .onChange(() => this._applyTimeOfDay(this.timeOfDay))
         moon.add(this.uMoonRadius, 'value', 0.01, 0.2, 0.005).name('Radio (rad)')
-        moon.addColor({ value: this.skyMoonColor.value }, 'value').name('Color')
+        moon.add(this.uMoonHaloIntensity, 'value', 0, 2, 0.01).name('Halo · intensidad')
+        moon.add(this.uMoonHaloSize, 'value', 0.2, 5, 0.05).name('Halo · tamaño (radios)')
+        moon.add(this.uMoonPatches, 'value', 0, 0.5, 0.01).name('Manchas')
+        moon.addColor({ value: this.skyMoonColor.value }, 'value').name('Color centro')
             .onChange((v) => this.skyMoonColor.value.copy(v))
+        moon.addColor({ value: this.skyMoonRimColor.value }, 'value').name('Color borde')
+            .onChange((v) => this.skyMoonRimColor.value.copy(v))
+        moon.addColor({ value: this.skyMoonHaloColor.value }, 'value').name('Color halo')
+            .onChange((v) => this.skyMoonHaloColor.value.copy(v))
 
         // --- Clouds ---
         const clouds = f.addFolder('Clouds')
@@ -1157,9 +1275,18 @@ export default class Environment {
         // --- Stars ---
         const stars = f.addFolder('Stars')
         stars.close()
-        stars.add(this.skyStarScale, 'value', 20, 140, 1).name('Density')
-        stars.add(this.skyStarThreshold, 'value', 0.7, 0.99, 0.005).name('Sparseness')
-        stars.add(this.skyStarSize, 'value', 0.02, 0.3, 0.005).name('Dot size')
+        stars.add(this.uStarCells, 'value', 8, 60, 1).name('Pequeñas · densidad (celdas)')
+        stars.add(this.uStarFill, 'value', 0, 1, 0.01).name('Pequeñas · ocupación')
+        stars.add(this.uStarSize, 'value', 0.3, 2.5, 0.01).name('Pequeñas · tamaño')
+        stars.add(this.uStarBrightness, 'value', 0, 3, 0.01).name('Pequeñas · brillo')
+        stars.add(this.uStarTwinkle, 'value', 0, 2, 0.01).name('Pequeñas · titileo')
+        stars.add(this.uBigStarCells, 'value', 2, 10, 1).name('Grandes · densidad (celdas)')
+        stars.add(this.uBigStarFill, 'value', 0, 1, 0.01).name('Grandes · ocupación')
+        stars.add(this.uBigStarSize, 'value', 0.01, 0.06, 0.001).name('Grandes · radio (rad)')
+        stars.add(this.uBigStarBrightness, 'value', 0, 3, 0.01).name('Grandes · brillo')
+        stars.add(this.uBigStarGlow, 'value', 0, 3, 0.01).name('Grandes · halo')
+        stars.add(this.params, 'starSpin', 0, 1, 0.01).name('Giro (vueltas/día)')
+            .onChange(() => this._applyTimeOfDay(this.timeOfDay))
 
         const sp = this.debug.ui.addFolder('Stylized props (TSL)')
         sp.close()
