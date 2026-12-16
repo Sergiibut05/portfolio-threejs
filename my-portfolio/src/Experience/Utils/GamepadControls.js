@@ -11,7 +11,7 @@
  *
  * Xbox standard mapping: A=0 (confirm/throw), B=1 (back), X=2 (sprint), Y=3,
  * LB=4, RB=5, Select/View=8, Start=9, dpad U/D/L/R = 12/13/14/15, left stick
- * = axes 0/1.
+ * = axes 0/1, right stick = axes 2/3 (orbit camera, see getLook()).
  *
  * In a modal the pad follows console convention rather than inventing one:
  * A activates, B closes, the D-PAD moves the selection, the BUMPERS change
@@ -33,6 +33,9 @@ export default class GamepadControls {
         this.index = null
         this.connected = false
         this.movement = { x: 0, y: 0, force: 0 }
+        // Right stick, for the orbit camera: x right+, y up+, each already
+        // past the deadzone and rescaled to 0..1 (so a resting stick is 0).
+        this.look = { x: 0, y: 0 }
         this.actions = { button1: false, button2: false, back: false, start: false }
 
         this._buttons = []
@@ -57,6 +60,7 @@ export default class GamepadControls {
     _reset() {
         this.connected = false
         this.movement.x = this.movement.y = this.movement.force = 0
+        this.look.x = this.look.y = 0
         this.actions.button1 = this.actions.button2 = this.actions.back = this.actions.start = false
         this._buttons = []
     }
@@ -86,6 +90,18 @@ export default class GamepadControls {
             this.movement.force = Math.min(1, (mag - DEADZONE) / (1 - DEADZONE))
         }
 
+        // Right stick, same radial deadzone.
+        const rx = pad.axes[2] || 0
+        const ry = pad.axes[3] || 0
+        const rmag = Math.hypot(rx, ry)
+        if (rmag < DEADZONE) {
+            this.look.x = this.look.y = 0
+        } else {
+            const k = Math.min(1, (rmag - DEADZONE) / (1 - DEADZONE)) / rmag
+            this.look.x = rx * k
+            this.look.y = -ry * k
+        }
+
         const b = pad.buttons
         this._buttons = b
         this.actions.button2 = !!b[0]?.pressed              // A — confirm/throw
@@ -94,7 +110,7 @@ export default class GamepadControls {
         this.actions.start = !!b[9]?.pressed                // Start
 
         // Real pad input → mark gamepad as the active device.
-        if (this.movement.force > 0.05 || b.some((btn) => btn?.pressed)) {
+        if (this.movement.force > 0.05 || rmag > DEADZONE || b.some((btn) => btn?.pressed)) {
             window.experience?.input?.set('gamepad')
         }
 
@@ -241,6 +257,8 @@ export default class GamepadControls {
     }
 
     getMovement() { return { ...this.movement } }
+    /** Right stick → { x, y }, deadzoned (see `look`). */
+    getLook() { return this.look }
     getActions() { return { ...this.actions } }
     getDpad() {
         const b = this._buttons

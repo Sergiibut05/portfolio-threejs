@@ -644,7 +644,16 @@ export default class HouseInterior {
             sx += (dx / len) * extra
             sz += (dz / len) * extra
         }
-        sz += 0.35 // screen-down nudge (camera sits at +Z looking -Z)
+        // Screen-down nudge: toward the camera. The fixed camera sits at +Z
+        // looking -Z, so that is +Z; with the orbit camera it is wherever the
+        // player has turned it.
+        const camYaw = this.experience.camera?.getInputYaw?.()
+        if (camYaw != null) {
+            sx += Math.sin(camYaw) * 0.35
+            sz += Math.cos(camYaw) * 0.35
+        } else {
+            sz += 0.35
+        }
         this._outsideSpawn = {
             x: sx,
             y: character.groundY,

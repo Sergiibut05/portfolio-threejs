@@ -15,6 +15,71 @@ const FRAME60 = 1 / 60
 const _v = new THREE.Vector3()
 const _lead = new THREE.Vector3()
 
+// Orbit spring arm: a fixed collider whose footprint is narrower than this
+// (metres, at its narrowest) is a fence or a post, not a wall. See
+// Camera._orbitFilter().
+const THIN_COLLIDER_WIDTH = 0.6
+
+/**
+ * Handles of the colliders whose horizontal footprint is thin.
+ *
+ * Narrowest width of the convex hull of the collider mesh's vertices,
+ * projected on XZ (rotating calipers over the hull edges), so a fence
+ * segment laid diagonally is as thin as one laid along an axis. Runs once,
+ * over a few hundred vertices.
+ *
+ * @param {{collider: object, mesh: THREE.Mesh}[]} bodies PatioScene.colliderBodies
+ * @returns {Set<number>}
+ */
+function thinColliderHandles(bodies) {
+    const out = new Set()
+    const p = new THREE.Vector3()
+    for (const { collider, mesh } of bodies) {
+        const pos = mesh?.geometry?.attributes?.position
+        if (!pos || !collider) continue
+        mesh.updateWorldMatrix(true, false)
+        const pts = []
+        for (let i = 0; i < pos.count; i++) {
+            p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
+            pts.push([p.x, p.z])
+        }
+        if (minHullWidth(pts) < THIN_COLLIDER_WIDTH) out.add(collider.handle)
+    }
+    return out
+}
+
+/** Narrowest width of the 2D convex hull of `pts` ([x, y] pairs). */
+function minHullWidth(pts) {
+    if (pts.length < 3) return 0
+    // Monotone chain hull.
+    pts.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    const lower = []
+    for (const q of pts) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop()
+        lower.push(q)
+    }
+    const upper = []
+    for (let i = pts.length - 1; i >= 0; i--) {
+        const q = pts[i]
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop()
+        upper.push(q)
+    }
+    const hull = lower.slice(0, -1).concat(upper.slice(0, -1))
+    if (hull.length < 3) return 0
+    let best = Infinity
+    for (let i = 0; i < hull.length; i++) {
+        const a = hull[i]
+        const b = hull[(i + 1) % hull.length]
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+        if (len < 1e-6) continue
+        let far = 0
+        for (const q of hull) far = Math.max(far, Math.abs(cross(a, b, q)) / len)
+        best = Math.min(best, far)
+    }
+    return best
+}
+
 export default class Camera {
     constructor() {
         this.experience = new Experience()
@@ -101,6 +166,62 @@ export default class Camera {
         this._pinchStart = 0
         this._pinchZoom = 1
         this._setupZoomInput()
+
+        // ── Orbit camera (debug toggle, OFF by default) ──
+        //
+        // A third-person camera the player turns, in the manner of Petit
+        // Planet and most mobile third-person games: closer than the shipped
+        // framing, orbited by a mouse drag, a one-finger drag or the right
+        // stick, with movement input turning to follow it. Off, the follow
+        // camera above is exactly what it was; nothing below runs.
+        //
+        // Distance, FOV and the height of the look target are CURVES of the
+        // pitch rather than independent settings: down near the ground the
+        // camera comes in close, the lens narrows and the target rises so the
+        // horizon sits well in the frame; up high it backs off and widens to
+        // show the ground around him. The wheel/pinch zoom scales the distance
+        // on top, as it does the fixed offset.
+        this.orbitEnabled = false
+        this.orbitAutoFollow = false
+        this.orbitPitchMin = 5            // degrees above the horizontal
+        this.orbitPitchMax = 70
+        this.orbitPitchDefault = 17
+        this.orbitDistLow = this.isMobile ? 4.0 : 3.4    // at orbitPitchMin
+        this.orbitDistHigh = this.isMobile ? 9.0 : 8.0   // at orbitPitchMax
+        this.orbitDistCurve = 1.0         // exponent on the pitch fraction
+        this.orbitFovLow = this.baseFov - 4
+        this.orbitFovHigh = this.baseFov + 8
+        this.orbitLookLow = 0.3           // look target above the capsule centre
+        this.orbitLookHigh = -0.2
+        this.orbitDamping = 0.07          // s, yaw/pitch smoothing time constant
+        this.orbitMouseSens = 0.0045      // rad per CSS px
+        this.orbitTouchSens = 0.0075
+        this.orbitPadYawRate = 2.8        // rad/s at full right-stick deflection
+        this.orbitPadPitchRate = 1.6
+        this.orbitInvertX = false
+        this.orbitInvertY = false
+        this.orbitDragThreshold = 6       // px before a press becomes a drag
+        this.orbitAutoDelay = 1.6         // s without camera input before auto-follow
+        this.orbitAutoRate = 1.1          // 1/s, how fast auto-follow swings behind
+        this.orbitCollision = true
+        this.orbitCollideTrees = false    // thin trunks: a pop in and out, not worth it
+        this.orbitCollideThin = false     // fences/posts: see _orbitFilter()
+        this.orbitProbeRadius = 0.2
+        this.orbitMinArm = 0.7
+        this.orbitArmRecover = 0.2        // s, easing back out once a wall clears
+
+        const p0 = THREE.MathUtils.degToRad(this.orbitPitchDefault)
+        this._orbit = {
+            yaw: 0, pitch: p0, tYaw: 0, tPitch: p0,
+            arm: null,          // collision-limited distance (null = unobstructed)
+            lastInput: -Infinity,
+            blend: 1,           // 0..1, eases position in after a switch
+            wasActive: false,
+            dragging: false,
+            hit: false,
+        }
+        this._orbitDir = new THREE.Vector3()
+        this._setupOrbitInput()
 
         if (this.debug.active) {
             this.setDebug()
@@ -199,25 +320,405 @@ export default class Camera {
         }
         canvas.addEventListener('wheel', this._onWheel, { passive: false })
 
+        // targetTouches, not touches: `touches` is every finger on the glass,
+        // so a thumb resting on the joystick plus one finger on the world
+        // counted as a pinch, and moving that finger zoomed the camera.
+        // targetTouches is only the fingers that went down on the canvas.
         this._onTouchStart = (e) => {
-            if (e.touches.length !== 2 || !canZoom()) { this._pinchStart = 0; return }
-            this._pinchStart = spread(e.touches)
+            if (e.targetTouches.length !== 2 || !canZoom()) { this._pinchStart = 0; return }
+            this._pinchStart = spread(e.targetTouches)
             this._pinchZoom = this.zoomTarget
         }
         this._onTouchMove = (e) => {
-            if (!this._pinchStart || e.touches.length !== 2 || !canZoom()) return
+            if (!this._pinchStart || e.targetTouches.length !== 2 || !canZoom()) return
             e.preventDefault()
             // Fingers apart = ratio above 1 = the camera comes in, which is why
             // the ratio DIVIDES: zoom is a distance scale, not a magnification.
-            const ratio = spread(e.touches) / this._pinchStart
+            const ratio = spread(e.targetTouches) / this._pinchStart
             this.zoomTarget = clampZoom(this._pinchZoom / Math.pow(ratio, this.pinchZoomGain))
         }
-        this._onTouchEnd = (e) => { if (e.touches.length < 2) this._pinchStart = 0 }
+        this._onTouchEnd = (e) => { if (e.targetTouches.length < 2) this._pinchStart = 0 }
 
         canvas.addEventListener('touchstart', this._onTouchStart, { passive: true })
         canvas.addEventListener('touchmove', this._onTouchMove, { passive: false })
         canvas.addEventListener('touchend', this._onTouchEnd, { passive: true })
         canvas.addEventListener('touchcancel', this._onTouchEnd, { passive: true })
+    }
+
+    // ─── Orbit camera ───────────────────────────────────────────────────
+
+    /**
+     * Is the orbit camera driving the shot right now?
+     *
+     * Only in free-walk follow. Every other mode is a composed shot that owns
+     * the camera outright, and the house interior is a set built to be seen
+     * from one side: orbiting in there would put the lens behind its walls.
+     * Indoors the fixed follow framing simply takes over, and the orbit picks
+     * up where it left off on the way out.
+     */
+    orbitActive() {
+        return this.orbitEnabled && this.mode === 'follow'
+            && !this.experience.world?.houseInterior?.isInside
+    }
+
+    /**
+     * Yaw that movement input should be turned by, so "up" is away from the
+     * camera -- or null, meaning world space as always (the fixed camera sits
+     * on +Z looking down −Z, which is the frame the input was written for).
+     */
+    getInputYaw() {
+        return this.orbitActive() ? this._orbit.yaw : null
+    }
+
+    /** Add a drag / stick delta to the orbit's target angles. */
+    _orbitInput(dYaw, dPitch) {
+        const o = this._orbit
+        o.tYaw += dYaw * (this.orbitInvertX ? -1 : 1)
+        o.tPitch += dPitch * (this.orbitInvertY ? -1 : 1)
+        o.lastInput = this.experience.time.elapsed
+    }
+
+    /**
+     * Mouse drag on desktop, one-finger drag on touch.
+     *
+     * Clicks on the world are taken on PRESS (see Raycaster), so a drag
+     * cannot cancel them after the fact; instead a press that lands on
+     * something clickable never starts a drag. Anything else needs to travel
+     * orbitDragThreshold pixels before it counts, which keeps a click a click.
+     * The right and middle buttons have no other job on the canvas, so those
+     * orbit straight away.
+     *
+     * Touch goes through touch events, like the pinch, and counts only the
+     * fingers that came down on the canvas: the joystick and the buttons are
+     * DOM elements over it, so a thumb on the stick is never mistaken for a
+     * camera drag.
+     */
+    _setupOrbitInput() {
+        const canvas = this.canvas
+        if (!canvas) return
+
+        const modalOpen = () =>
+            !!document.querySelector('.fz-modal-overlay.is-open, .fz-proj.is-open')
+        const canOrbit = () => this.orbitActive() && !modalOpen()
+        const o = this._orbit
+        let drag = null
+
+        this._onOrbitContextMenu = (e) => { if (this.orbitEnabled) e.preventDefault() }
+        canvas.addEventListener('contextmenu', this._onOrbitContextMenu)
+
+        this._onOrbitPointerDown = (e) => {
+            if (e.pointerType !== 'mouse' || !canOrbit()) return
+            if (e.button === 0 && this.experience.world?.raycaster?.hoveredObject) return
+            drag = { id: e.pointerId, x: e.clientX, y: e.clientY,
+                sx: e.clientX, sy: e.clientY, active: e.button !== 0 }
+        }
+        this._onOrbitPointerMove = (e) => {
+            if (!drag || e.pointerId !== drag.id) return
+            if (!canOrbit()) { drag = null; return }
+            if (!drag.active) {
+                const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy)
+                if (moved < this.orbitDragThreshold) return
+                drag.active = true
+                o.dragging = true
+                canvas.style.cursor = 'grabbing'
+            }
+            const s = this.orbitMouseSens
+            this._orbitInput(-(e.clientX - drag.x) * s, (e.clientY - drag.y) * s)
+            drag.x = e.clientX
+            drag.y = e.clientY
+        }
+        this._onOrbitPointerUp = (e) => {
+            if (!drag || e.pointerId !== drag.id) return
+            drag = null
+            o.dragging = false
+            canvas.style.cursor = ''
+        }
+        canvas.addEventListener('pointerdown', this._onOrbitPointerDown)
+        window.addEventListener('pointermove', this._onOrbitPointerMove)
+        window.addEventListener('pointerup', this._onOrbitPointerUp)
+        window.addEventListener('pointercancel', this._onOrbitPointerUp)
+
+        let touch = null
+        const find = (list, id) => {
+            for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i]
+            return null
+        }
+        this._onOrbitTouchStart = (e) => {
+            // A second finger on the canvas is the pinch's, not ours.
+            if (e.targetTouches.length !== 1 || !canOrbit()) { touch = null; return }
+            const t = e.targetTouches[0]
+            touch = { id: t.identifier, x: t.clientX, y: t.clientY,
+                sx: t.clientX, sy: t.clientY, active: false }
+        }
+        this._onOrbitTouchMove = (e) => {
+            if (!touch) return
+            if (e.targetTouches.length !== 1 || !canOrbit()) { touch = null; o.dragging = false; return }
+            const t = find(e.targetTouches, touch.id)
+            if (!t) return
+            if (!touch.active) {
+                if (Math.hypot(t.clientX - touch.sx, t.clientY - touch.sy) < this.orbitDragThreshold) return
+                touch.active = true
+                o.dragging = true
+                touch.x = t.clientX
+                touch.y = t.clientY
+            }
+            e.preventDefault()
+            const s = this.orbitTouchSens
+            this._orbitInput(-(t.clientX - touch.x) * s, (t.clientY - touch.y) * s)
+            touch.x = t.clientX
+            touch.y = t.clientY
+        }
+        this._onOrbitTouchEnd = (e) => {
+            if (touch && !find(e.targetTouches, touch.id)) { touch = null; o.dragging = false }
+        }
+        canvas.addEventListener('touchstart', this._onOrbitTouchStart, { passive: true })
+        canvas.addEventListener('touchmove', this._onOrbitTouchMove, { passive: false })
+        canvas.addEventListener('touchend', this._onOrbitTouchEnd, { passive: true })
+        canvas.addEventListener('touchcancel', this._onOrbitTouchEnd, { passive: true })
+    }
+
+    /**
+     * The pitch curves, for a pitch in radians: distance (before zoom and
+     * collision), FOV and look-target height.
+     */
+    _orbitCurves(pitch, out) {
+        const min = THREE.MathUtils.degToRad(this.orbitPitchMin)
+        const max = THREE.MathUtils.degToRad(this.orbitPitchMax)
+        const t = THREE.MathUtils.clamp((pitch - min) / Math.max(1e-4, max - min), 0, 1)
+        out.dist = THREE.MathUtils.lerp(this.orbitDistLow, this.orbitDistHigh,
+            Math.pow(t, this.orbitDistCurve))
+        out.fov = THREE.MathUtils.lerp(this.orbitFovLow, this.orbitFovHigh, t)
+        out.look = THREE.MathUtils.lerp(this.orbitLookLow, this.orbitLookHigh, t)
+        return out
+    }
+
+    /**
+     * Spring arm: how far out along `dir` from `pivot` the camera can sit
+     * before something solid gets between it and the character.
+     *
+     * One sphere cast a frame through Rapier's BVH, fixed colliders only --
+     * the character is kinematic, the balls are dynamic, so neither can pull
+     * the camera in. Pulling in is immediate (a lens inside a wall for even a
+     * frame shows the inside of the wall); going back out eases, so the shot
+     * does not spring back the instant a corner clears.
+     *
+     * @returns {number} the distance to use, <= dist
+     */
+    _orbitArm(pivot, dir, dist, dt) {
+        const o = this._orbit
+        const physics = this.experience.world?.physics
+        const RAPIER = physics?.RAPIER
+        let allowed = dist
+        o.hit = false
+
+        if (this.orbitCollision && RAPIER && physics.world) {
+            if (!this._probe || this._probeRadius !== this.orbitProbeRadius) {
+                this._probe = new RAPIER.Ball(this.orbitProbeRadius)
+                this._probeRadius = this.orbitProbeRadius
+            }
+            if (!this._orbitRot) this._orbitRot = { x: 0, y: 0, z: 0, w: 1 }
+            const flags = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS
+            const hit = physics.world.castShape(
+                pivot, this._orbitRot, dir, this._probe, 0, dist, false,
+                flags, undefined, undefined, undefined, this._orbitFilter())
+            if (hit) {
+                o.hit = true
+                allowed = Math.max(this.orbitMinArm, hit.time_of_impact - 0.05)
+            }
+        }
+
+        // `arm` is only held while recovering from a hit; unobstructed, the
+        // camera tracks the curve distance directly (so a pitch drag dollies
+        // with no lag).
+        if (allowed < dist || o.arm !== null) {
+            if (o.arm === null || allowed <= o.arm) {
+                o.arm = allowed
+            } else {
+                o.arm += (allowed - o.arm) * (1 - Math.exp(-dt / Math.max(1e-3, this.orbitArmRecover)))
+            }
+            if (o.arm >= dist - 1e-3) o.arm = null
+        }
+        return o.arm === null ? dist : Math.min(o.arm, dist)
+    }
+
+    /**
+     * Collider predicate for the spring arm.
+     *
+     * Two kinds of fixed collider are left out by default, both because they
+     * pull the camera in for something the player can see straight past:
+     *
+     * - Tree trunks: a 5 m cylinder per tree, so walking through a wood the
+     *   lens popped in and out on every trunk that crossed behind him.
+     * - THIN colliders: the fences and posts. Their blockers are 2.5 m tall
+     *   boxes over rails about a metre high (Cube031-033 by the spawn are
+     *   one fence corner), so they read as a wall to the camera even though
+     *   it sits well above the real fence. "Thin" is measured, not named:
+     *   the narrowest width of the collider's footprint, under
+     *   THIN_COLLIDER_WIDTH. The house, the rocks and the ground are all far
+     *   wider than that and still collide.
+     */
+    _orbitFilter() {
+        const world = this.experience.world
+        const trees = world?.trees
+        const bodies = world?.patioScene?.colliderBodies
+        const key = `${this.orbitCollideTrees}|${this.orbitCollideThin}|${trees?.length ?? 0}|${bodies?.length ?? 0}`
+        if (this._orbitFilterKey === key) return this._orbitFilterFn
+        this._orbitFilterKey = key
+
+        const skip = new Set()
+        if (!this.orbitCollideTrees && trees) {
+            for (const tree of trees) for (const c of tree.colliders || []) skip.add(c.collider.handle)
+        }
+        if (!this.orbitCollideThin && bodies) {
+            if (!this._thinHandles || this._thinFor !== bodies.length) {
+                this._thinHandles = thinColliderHandles(bodies)
+                this._thinFor = bodies.length
+            }
+            for (const h of this._thinHandles) skip.add(h)
+        }
+        this._orbitFilterFn = skip.size ? (c) => !skip.has(c.handle) : undefined
+        return this._orbitFilterFn
+    }
+
+    /** Right stick, auto-follow, clamping and smoothing of yaw/pitch. */
+    _stepOrbitAngles(dt) {
+        const o = this._orbit
+
+        const pad = this.experience.gamepad
+        if (pad?.isActive?.() && pad.getLook) {
+            const l = pad.getLook()
+            if (l.x !== 0 || l.y !== 0) {
+                // Stick right turns the view right; stick up looks up, which
+                // lowers the camera.
+                this._orbitInput(-l.x * this.orbitPadYawRate * dt, -l.y * this.orbitPadPitchRate * dt)
+            }
+        }
+
+        // Gentle swing round behind him after a while without camera input.
+        // Not when he is running AT the camera: swinging half a turn to get
+        // behind him is the camera taking over, not helping.
+        const character = this.experience.world?.character
+        const idleFor = (this.experience.time.elapsed - o.lastInput) * 0.001
+        if (this.orbitAutoFollow && character && !o.dragging && idleFor > this.orbitAutoDelay) {
+            const sp = character.speed ?? 0
+            if (sp > 0.3) {
+                const behind = character.container.rotation.y + Math.PI
+                const diff = Math.atan2(Math.sin(behind - o.tYaw), Math.cos(behind - o.tYaw))
+                const w = 1 - THREE.MathUtils.smoothstep(Math.abs(diff), 2.2, 2.9)
+                const rate = this.orbitAutoRate * Math.min(1, sp / (character.walkSpeed || 1.65)) * w
+                o.tYaw += diff * (1 - Math.exp(-dt * rate))
+            }
+        }
+
+        const min = THREE.MathUtils.degToRad(this.orbitPitchMin)
+        const max = THREE.MathUtils.degToRad(this.orbitPitchMax)
+        o.tPitch = THREE.MathUtils.clamp(o.tPitch, min, max)
+
+        const k = 1 - Math.exp(-dt / Math.max(1e-3, this.orbitDamping))
+        o.yaw += (o.tYaw - o.yaw) * k
+        o.pitch += (o.tPitch - o.pitch) * k
+        o.pitch = THREE.MathUtils.clamp(o.pitch, min, max)
+    }
+
+    /** Unit vector from the look target out to the camera. */
+    _orbitDirection(out) {
+        const o = this._orbit
+        const cp = Math.cos(o.pitch)
+        return out.set(Math.sin(o.yaw) * cp, Math.sin(o.pitch), Math.cos(o.yaw) * cp)
+    }
+
+    /**
+     * Follow mode with the orbit camera. Same target filter and lead as the
+     * fixed follow (so the character sits as steadily on screen); the lens is
+     * then placed rigidly on the sphere around that target, which is what
+     * keeps a drag free of the swim a second positional lerp would add.
+     */
+    _updateOrbitFollow(characterPosition) {
+        const dt = Math.min(this.experience.time.delta * 0.001, 0.1)
+        const o = this._orbit
+
+        if (!o.wasActive) {
+            // Coming from the fixed follow (toggle, leaving the house without
+            // a snap): ease the position over instead of jumping.
+            o.blend = 0
+            o.wasActive = true
+        }
+
+        this._stepOrbitAngles(dt)
+        const curves = this._orbitCurves(o.pitch, this._curves || (this._curves = {}))
+
+        const lead = this._updateFollowLead(characterPosition)
+        const followTarget = this._scratchLook.copy(characterPosition).add(lead)
+        followTarget.y += curves.look
+
+        let follow = this.lerpFactor
+        if (this._returnT > 0) {
+            this._returnT = Math.max(0, this._returnT - dt)
+            const k = 1 - this._returnT / this._returnDur
+            follow = THREE.MathUtils.lerp(this.returnLerp, this.lerpFactor, k * k)
+        }
+        const a = this._alpha(follow)
+        this.smoothLookAt.lerp(followTarget, a)
+
+        const dir = this._orbitDirection(this._orbitDir)
+        const arm = this._orbitArm(this.smoothLookAt, dir, curves.dist * this.zoom, dt)
+        const desired = this._scratchPos.copy(this.smoothLookAt).addScaledVector(dir, arm)
+        // Last line of defence under the feet; the arm's cast already stops
+        // it at any ground between the target and the lens.
+        const character = this.experience.world?.character
+        if (character) desired.y = Math.max(desired.y, character.groundY + 0.25)
+
+        o.blend = Math.min(1, o.blend + dt / 0.6)
+        const posAlpha = a + (1 - a) * o.blend * o.blend
+        this.smoothPosition.lerp(desired, posAlpha)
+        this.instance.position.copy(this.smoothPosition)
+        this.instance.lookAt(this.smoothLookAt)
+
+        const targetFov = curves.fov + this.zoomFovOffset
+        if (Math.abs(this.instance.fov - targetFov) > 0.02) {
+            this.instance.fov += (targetFov - this.instance.fov) * this._alpha(0.2)
+            this.instance.updateProjectionMatrix()
+        }
+    }
+
+    /** Land the orbit shot outright (behind a closed iris, mode switches). */
+    _snapOrbit(characterPosition) {
+        const o = this._orbit
+        o.yaw = o.tYaw
+        o.pitch = THREE.MathUtils.clamp(o.tPitch,
+            THREE.MathUtils.degToRad(this.orbitPitchMin), THREE.MathUtils.degToRad(this.orbitPitchMax))
+        o.tPitch = o.pitch
+        o.arm = null
+        o.blend = 1
+        o.wasActive = true
+        const curves = this._orbitCurves(o.pitch, this._curves || (this._curves = {}))
+        this.smoothLookAt.copy(characterPosition)
+        this.smoothLookAt.y += curves.look
+        const dir = this._orbitDirection(this._orbitDir)
+        const arm = this._orbitArm(this.smoothLookAt, dir, curves.dist * this.zoom, 0)
+        this.smoothPosition.copy(this.smoothLookAt).addScaledVector(dir, arm)
+        this.instance.fov = curves.fov + this.zoomFovOffset
+        this.instance.updateProjectionMatrix()
+    }
+
+    /** Debug: switch the orbit camera on or off without a jump. */
+    setOrbitEnabled(on) {
+        this.orbitEnabled = on
+        if (on) {
+            // Start from where the fixed camera is, so turning it on is a
+            // glide rather than a cut.
+            const o = this._orbit
+            const look = this.smoothLookAt
+            const p = this.instance.position
+            o.tYaw = o.yaw = Math.atan2(p.x - look.x, p.z - look.z)
+            o.tPitch = o.pitch = THREE.MathUtils.degToRad(this.orbitPitchDefault)
+            o.arm = null
+            o.wasActive = false
+        } else {
+            this._orbit.wasActive = false
+            this._orbit.dragging = false
+            this.canvas && (this.canvas.style.cursor = '')
+        }
     }
 
     _alpha(f) {
@@ -320,6 +821,14 @@ export default class Camera {
             // Ease the zoom here rather than on input, so a wheel notch glides
             // in instead of stepping.
             this.zoom += (this.zoomTarget - this.zoom) * this._alpha(this.zoomLerp)
+
+            if (this.orbitActive()) {
+                this._updateOrbitFollow(characterPosition)
+                return
+            }
+            // Fixed follow again (toggle off, or indoors): the next time the
+            // orbit takes over it eases in rather than cutting.
+            this._orbit.wasActive = false
             const lead = this._updateFollowLead(characterPosition)
             const followTarget = this._scratchLook
                 .copy(characterPosition)
@@ -357,6 +866,7 @@ export default class Camera {
     releaseFocus(duration = 0.9) {
         this._returnDur = Math.max(0.05, duration)
         this._returnT = this._returnDur
+        this._orbit.wasActive = false
         this.setMode('follow', { snap: false })
     }
 
@@ -664,7 +1174,8 @@ export default class Camera {
                 // Land on the zoom the player chose, not on the eased value
                 // left over from wherever the camera was before.
                 this.zoom = this.zoomTarget
-                this.smoothPosition.copy(cp).addScaledVector(this.cameraOffset, this.zoom)
+                if (this.orbitActive()) this._snapOrbit(cp)
+                else this.smoothPosition.copy(cp).addScaledVector(this.cameraOffset, this.zoom)
             }
         }
 
@@ -713,5 +1224,36 @@ export default class Camera {
         folder.add(params, 'renderDistance', 20, 5000, 10)
             .name('Render distance')
             .onChange((v) => this.setRenderDistance(v))
+
+        // Orbit camera. Nothing persists yet: it is a prototype to play with.
+        const orbit = this.debug.ui.addFolder('Orbit camera')
+        orbit.close()
+        orbit.add(this, 'orbitEnabled').name('Orbit camera')
+            .onChange((v) => this.setOrbitEnabled(v))
+        orbit.add(this, 'orbitAutoFollow').name('Auto-seguir detrás')
+        orbit.add(this, 'orbitAutoDelay', 0, 6, 0.1).name('Auto-seguir tras (s)')
+        orbit.add(this, 'orbitAutoRate', 0.1, 4, 0.05).name('Auto-seguir velocidad')
+        orbit.add(this, 'orbitPitchMin', 0, 40, 1).name('Pitch mín (°)')
+        orbit.add(this, 'orbitPitchMax', 30, 85, 1).name('Pitch máx (°)')
+        orbit.add(this, 'orbitDistLow', 1, 10, 0.05).name('Distancia a pitch mín')
+        orbit.add(this, 'orbitDistHigh', 2, 16, 0.05).name('Distancia a pitch máx')
+        orbit.add(this, 'orbitDistCurve', 0.3, 3, 0.05).name('Curva distancia (exp)')
+        orbit.add(this, 'orbitFovLow', 15, 70, 0.5).name('FOV a pitch mín')
+        orbit.add(this, 'orbitFovHigh', 15, 80, 0.5).name('FOV a pitch máx')
+        orbit.add(this, 'orbitLookLow', -1, 1.5, 0.01).name('Altura mirada pitch mín')
+        orbit.add(this, 'orbitLookHigh', -1, 1.5, 0.01).name('Altura mirada pitch máx')
+        orbit.add(this, 'orbitDamping', 0.0, 0.4, 0.005).name('Suavizado giro (s)')
+        orbit.add(this, 'orbitMouseSens', 0.001, 0.015, 0.0005).name('Sensib. ratón')
+        orbit.add(this, 'orbitTouchSens', 0.001, 0.02, 0.0005).name('Sensib. táctil')
+        orbit.add(this, 'orbitPadYawRate', 0.5, 6, 0.1).name('Stick dcho. giro (rad/s)')
+        orbit.add(this, 'orbitPadPitchRate', 0.5, 4, 0.1).name('Stick dcho. pitch (rad/s)')
+        orbit.add(this, 'orbitInvertX').name('Invertir X')
+        orbit.add(this, 'orbitInvertY').name('Invertir Y')
+        orbit.add(this, 'orbitCollision').name('Colisión de cámara')
+        orbit.add(this, 'orbitCollideTrees').name('Colisión con árboles')
+        orbit.add(this, 'orbitCollideThin').name('Colisión con vallas/finos')
+        orbit.add(this, 'orbitProbeRadius', 0.05, 0.6, 0.01).name('Radio sonda colisión')
+        orbit.add(this, 'orbitMinArm', 0.2, 3, 0.05).name('Distancia mín. colisión')
+        orbit.add(this, 'orbitArmRecover', 0, 1.5, 0.05).name('Recuperación tras pared (s)')
     }
 }
