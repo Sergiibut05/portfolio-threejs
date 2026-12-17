@@ -58,6 +58,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 - **Props estilizados**: `createStylizedPropNodeMaterial` (sombra por N·L + sombra proyectada, estilo Bruno Simon).
 - **Todo lo demás iluminado** (suelo, bordes, follaje, flores, personaje, perro, marcador…): `applyDefaultLighting(material)` o `toDefaultLitMaterial(old)` de `World/scene/DefaultLighting.js`. Reproduce el Lambert de three término a término (validado con capturas a semilla fija: igual dentro del ruido).
+- **Césped** (suelo con máscara, bordes y matas de Grass.js): `applyDefaultLighting(material, { lawn })` añade `lawnLighting` (brillo hacia el sol, luz rasante, sombra fría). Todas las superficies de césped deben pasar el mismo valor o las matas dejan de fundirse con el suelo. La paleta se hornea una vez (`Floor._bakeGrassPalette`) y la leen suelo, bordes y matas.
 - **Un material iluminado nuevo DEBE pasar por uno de los dos.** Un Lambert/Standard sin ellos solo recibiría el sol y saldría oscuro.
 - Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez).
 

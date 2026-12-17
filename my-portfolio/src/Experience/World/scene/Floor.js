@@ -26,7 +26,7 @@ import { createFloorColorNode, grassPalette } from '../TSL/FloorShader.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
-import { applyDefaultLighting } from './DefaultLighting.js'
+import { applyDefaultLighting, lawnLighting } from './DefaultLighting.js'
 import { AO_MASK } from '../aoMask.js'
 
 const _vA = new THREE.Vector3()
@@ -241,7 +241,6 @@ export default class Floor {
             side: THREE.DoubleSide,
             depthWrite: true
         })
-        applyDefaultLighting(material)
         material.colorNode = createFloorColorNode(this.uniforms, {
             mode: 'floor',
             bakedGrass: this.bakedGrass || null,
@@ -257,13 +256,18 @@ export default class Floor {
         // Full AO on the ground and a share on the tufts was a visible seam:
         // the ground between tufts darkened under every tree and wall and the
         // tufts stayed bright.
+        //
+        // The same mask tells the lighting where the lawn's gloss and tints
+        // apply (DefaultLighting lawnLighting), exactly as on the tufts.
+        let lawn = null
         if (maskTex) {
             const m = textureNode(maskTex, uv())
             const lum = m.r.mul(0.299).add(m.g.mul(0.587)).add(m.b.mul(0.114))
-            const lawn = smoothstep(this.uniforms.uGrassMaskLow, this.uniforms.uGrassMaskHigh, lum)
+            lawn = smoothstep(this.uniforms.uGrassMaskLow, this.uniforms.uGrassMaskHigh, lum)
             const ao = mix(float(1), this.uniforms.uGrassAo, lawn)
             material.mrtNode = mrt({ [AO_MASK]: vec4(ao, ao, ao, 1) })
         }
+        applyDefaultLighting(material, { lawn })
 
         mesh.material?.dispose?.()
         mesh.material = material
@@ -294,8 +298,8 @@ export default class Floor {
      * Render the grass palette into a texture once, in world XZ, so the floor
      * reads it with one fetch instead of computing it per pixel.
      *
-     * The palette is two four-octave fBMs and a colour ramp -- 32 texture
-     * reads a pixel -- on the largest surface on screen, and nothing in it
+     * The palette is four Perlin noises and a colour ramp a pixel, on the
+     * largest surface on screen, and nothing in it
      * moves: it depends on world position and on uniforms only the debug panel
      * touches. Baked here rather than shipped as a file, so it costs no
      * download and always matches the live uniforms and this load's noise.
@@ -860,8 +864,7 @@ export default class Floor {
         beach.add(u.uBeachEndZ, 'value', 10, 60, 0.5).name('Acaba en Z')
 
         // Lawn palette. Baked, so every change re-renders the bake (a couple
-        // of ms) -- floor and tufts both read it, and GrassBorders computes
-        // the same function live.
+        // of ms) -- floor, borders and tufts all read it.
         const lawn = folder.addFolder('Césped · paleta (Petit Planet)')
         const rebake = () => this._bakeGrassPalette()
         const lawnColor = (key, label) => {
@@ -881,10 +884,29 @@ export default class Floor {
         lawn.add(u.uGrassEdge, 'value', 0.001, 0.3, 0.001).name('Suavidad del borde').onFinishChange(rebake)
         lawn.add(u.uScale, 'value', 0.02, 0.4, 0.005).name('Escala de manchas').onFinishChange(rebake)
         lawn.add(u.uGrassWarp, 'value', 0, 3, 0.05).name('Deformación').onFinishChange(rebake)
-        lawn.add(u.uGrassScallopScale, 'value', 0.5, 8, 0.1).name('Festón: escala').onFinishChange(rebake)
-        lawn.add(u.uGrassScallopAmp, 'value', 0, 0.3, 0.005).name('Festón: fuerza').onFinishChange(rebake)
+        lawn.add(u.uGrassDetail, 'value', 0, 1, 0.01).name('Detalle (2ª octava)').onFinishChange(rebake)
+        lawn.add(u.uGrassToneGradient, 'value', 0, 0.3, 0.005).name('Degradado dentro del tono').onFinishChange(rebake)
         lawn.add(u.uGrassGroundShade, 'value', 0.5, 1.1, 0.01).name('Suelo bajo la hierba')
         lawn.add(u.uGrassAo, 'value', 0, 1, 0.05).name('Oclusión (suelo y matas)')
+
+        // The lawn's lighting extras (DefaultLighting lawnLighting): shared by
+        // floor, borders and tufts, live -- no re-bake.
+        const shine = folder.addFolder('Césped · brillo y tintes')
+        const L = lawnLighting
+        const lawnRgb = (u, label) => {
+            const o = { v: [u.value.r, u.value.g, u.value.b] }
+            shine.add(o.v, 0, 0.5, 1.5, 0.01).name(label + ' R').onChange((x) => { u.value.r = x })
+            shine.add(o.v, 1, 0.5, 1.5, 0.01).name(label + ' G').onChange((x) => { u.value.g = x })
+            shine.add(o.v, 2, 0.5, 1.5, 0.01).name(label + ' B').onChange((x) => { u.value.b = x })
+        }
+        shine.add(L.sheen, 'value', 0, 4, 0.05).name('Brillo hacia el sol')
+        shine.add(L.sheenPower, 'value', 1, 32, 0.5).name('Brillo: concentración')
+        shine.addColor({ c: '#' + L.sheenColor.value.getHexString() }, 'c').name('Brillo: color')
+            .onChange((v) => L.sheenColor.value.set(v))
+        shine.add(L.rim, 'value', 0, 3, 0.05).name('Luz rasante (lejos)')
+        shine.add(L.rimPower, 'value', 0.5, 8, 0.1).name('Luz rasante: caída')
+        lawnRgb(L.shadeTint, 'Tinte sombra')
+        lawnRgb(L.sunTint, 'Tinte sol')
 
         const grassFolder = folder.addFolder('Grass mask (GPU / floor shader)')
         grassFolder
@@ -937,18 +959,20 @@ export default class Floor {
 export function createDefaultFloorUniforms() {
     return {
         // Lawn palette (Petit Planet): three flat greens in soft blotches --
-        // see grassPalette in FloorShader.js. Shared with Grass.js (the tufts
-        // sample the same bake) and GrassBorders.
+        // see grassPalette in FloorShader.js. Baked once; the floor, the
+        // borders and the tufts of Grass.js all sample that one bake.
         uScale: uniform(0.38),
         uGrassColor0: uniform(new THREE.Color(0x3f8f3a)),   // deep
         uGrassColor1: uniform(new THREE.Color(0x58ab44)),   // mid
         uGrassColor2: uniform(new THREE.Color(0x76c452)),   // light
-        uGrassRampStop1: uniform(-0.12),
-        uGrassRampStop2: uniform(0.22),
-        uGrassEdge: uniform(0.025),
-        uGrassWarp: uniform(0.9),
-        uGrassScallopScale: uniform(4.5),
-        uGrassScallopAmp: uniform(0.05),
+        uGrassRampStop1: uniform(-0.15),
+        uGrassRampStop2: uniform(0.25),
+        uGrassEdge: uniform(0.03),
+        uGrassWarp: uniform(0.7),
+        // Weight of the second noise octave: lobes on the blobs.
+        uGrassDetail: uniform(0.3),
+        // Faint ramp inside each tone, following the same noise.
+        uGrassToneGradient: uniform(0.06),
         // The ground between the tufts and the base of every tuft: 1 = the
         // tone itself, so ground and grass are one colour and only the tufted
         // borders between tones (and the shadows) show the tufts.

@@ -27,8 +27,8 @@
  */
 import * as THREE from 'three'
 import {
-    Fn, float, vec4, uniform, normalWorld, positionWorld, diffuseColor, max, mix,
-    getDistanceAttenuation
+    Fn, float, vec3, vec4, uniform, normalWorld, positionWorld, diffuseColor, max, mix,
+    getDistanceAttenuation, cameraPosition, normalize, pow
 } from 'three/tsl'
 import { propLightsNode } from './StylizedPropMaterial.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
@@ -47,6 +47,30 @@ const pointSlots = Array.from({ length: MAX_POINT_LIGHTS }, () => ({
     distance: uniform(0),
     decay: uniform(2)
 }))
+
+/**
+ * The lawn's stylised extras, shared by every surface that is lawn -- the
+ * floor where its mask says grass, the borders, the tufts of Grass.js -- so
+ * ground and tufts keep lighting exactly alike. See `lawn` in
+ * applyDefaultLighting.
+ */
+export const lawnLighting = {
+    // The light that is NOT the sun (ambient + sky) tinted cool: shade on the
+    // lawn turns blue-green instead of just darker, the anime-painting way.
+    shadeTint: uniform(new THREE.Color(0.86, 1.0, 1.16)),
+    // And the sun's own light a touch warm, so lit grass leans yellow-green.
+    sunTint: uniform(new THREE.Color(1.06, 1.03, 0.9)),
+    // A broad, soft gloss where the sun would reflect off the lawn (half-vector
+    // lobe on the ground normal): the bright sheen of grass looked at toward
+    // the sun. Shadowed areas get none.
+    sheen: uniform(1.1),
+    sheenPower: uniform(4.0),
+    sheenColor: uniform(new THREE.Color(0xf4ffb0)),
+    // Grazing-angle lift: lawn seen edge-on (far away) picks up the sky, so
+    // the distance glows lighter instead of going flat and dark.
+    rim: uniform(0.7),
+    rimPower: uniform(2.5)
+}
 
 const sources = { ambient: null, hemisphere: null, sun: null }
 const pointLights = new Set()
@@ -118,9 +142,14 @@ export function updateDefaultLighting() {
  * from `diffuseColor`, after three has assembled it.
  *
  * @param {THREE.NodeMaterial} material  a Lambert/Standard node material
+ * @param {object} [options]
+ * @param {Node<float>} [options.lawn]  0..1, how much of the surface is lawn:
+ *   there it gets lawnLighting's cool shade, warm sun, gloss and grazing lift.
+ *   Every lawn surface must pass the same value for the same ground, or the
+ *   tufts stop matching the floor.
  * @returns {THREE.NodeMaterial} the same material
  */
-export function applyDefaultLighting(material) {
+export function applyDefaultLighting(material, { lawn = null } = {}) {
     // Sun only, for its shadow map -- see propLightsNode.
     material.lightsNode = propLightsNode
 
@@ -138,10 +167,14 @@ export function applyDefaultLighting(material) {
         // normalWorld already faces the viewer on back faces of DoubleSide
         // materials, exactly as three's own lighting sees it.
         const N = normalWorld
-        const irradiance = sunRadiance.mul(max(N.dot(sunDirection), 0)).mul(shadow)
-            .add(ambientIrradiance)
-            .add(mix(hemiGround, hemiSky, N.y.mul(0.5).add(0.5)))
-            .toVar()
+        const NdotL = max(N.dot(sunDirection), 0)
+        let direct = sunRadiance.mul(NdotL).mul(shadow)
+        let indirect = ambientIrradiance.add(mix(hemiGround, hemiSky, N.y.mul(0.5).add(0.5)))
+        if (lawn) {
+            direct = direct.mul(mix(vec3(1), lawnLighting.sunTint, lawn))
+            indirect = indirect.mul(mix(vec3(1), lawnLighting.shadeTint, lawn))
+        }
+        const irradiance = direct.add(indirect).toVar()
 
         for (const slot of pointSlots) {
             const toLight = slot.position.sub(positionWorld)
@@ -156,6 +189,18 @@ export function applyDefaultLighting(material) {
         }
 
         let rgb = diffuseColor.rgb.mul(irradiance).mul(1 / Math.PI)
+        if (lawn) {
+            const V = normalize(cameraPosition.sub(positionWorld))
+            const H = normalize(V.add(sunDirection))
+            const L = lawnLighting
+            // Gloss: half-vector lobe, only where the sun reaches.
+            const gloss = pow(max(N.dot(H), 0), L.sheenPower).mul(L.sheen).mul(NdotL).mul(shadow)
+            const glossRgb = mix(diffuseColor.rgb, L.sheenColor, 0.5).mul(sunRadiance).mul(gloss)
+            // Grazing lift toward the sky's light.
+            const rim = pow(float(1).sub(max(N.dot(V), 0)), L.rimPower).mul(L.rim)
+            const rimRgb = diffuseColor.rgb.mul(hemiSky.add(direct.mul(0.5))).mul(rim)
+            rgb = rgb.add(glossRgb.add(rimRgb).mul(lawn).mul(1 / Math.PI))
+        }
         // .rgb: an emissive built from a texture sample is a vec4.
         if (emissiveNode) rgb = rgb.add(emissiveNode.rgb)
         return vec4(rgb, diffuseColor.a)

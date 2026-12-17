@@ -3,7 +3,7 @@ import {
     Fn, float, vec2, vec3, vec4,
     uniform, uv, texture, instanceIndex, varyingProperty, positionGeometry,
     smoothstep, mix, max, abs, floor, fract, sin, cos, atan, length, step, pow, dot, mod,
-    sRGBTransferEOTF, mrt, If, Discard
+    normalize, cameraViewMatrix, sRGBTransferEOTF, mrt, If, Discard
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
@@ -136,9 +136,16 @@ export default class Grass {
         this.uGrassViewFadeBand = uniform(this.viewFadeBand)
         this.uCullAspectX = uniform(this.cullAspectX)
         this.uCullEnabled = uniform(this.enableCharacterCulling ? 1 : 0)
-        // Toward the rim of the disc a share of the tufts drops out and the
-        // rest grow to cover: far away, more tufts only means more overdraw.
-        this.uThinStart = uniform(0.5)
+        // Far from the CAMERA a share of the tufts drops out and the rest grow
+        // to cover: far away, more tufts only means more overdraw. Measured
+        // from the camera, not from the view centre -- that sits metres ahead
+        // of the player, and thinning around it ran right through the tufts
+        // at the player's feet, which flickered in and out as they walked.
+        // A dropping tuft shrinks away over a band of its random value
+        // instead of vanishing on one frame.
+        this.uCamPos = uniform(new THREE.Vector3())
+        this.uThinNear = uniform(12)
+        this.uThinFar = uniform(34)
         this.uThinAmount = uniform(0.55)
         this.uThinGrow = uniform(0.45)
         // Tufts only where the floor is ALL grass. On the blend toward dirt
@@ -163,15 +170,18 @@ export default class Grass {
         // The splat is round, with fingers all round it: its lower part is
         // sunk into the ground so only the upper fingers show, ankle-high.
         this.uTuftSink = uniform(0.3)
-        // 0 = upright cards, 1 = facing the camera. Facing it, a tuft reads as
-        // the same rounded puff from any pitch; upright, a camera looking
-        // down sees slivers.
-        this.uLean = uniform(1.0)
-        // The steeper the camera looks down, the further apart the rows of
-        // tufts land on screen; tufts grow along their (camera-facing) up to
-        // keep the lawn closed. 1 at the follow camera's pitch.
-        this.uPitchBoost = uniform(1)
-        this.pitchBoostMax = 0.7
+        // Orientation. A tuft turns about the vertical to face the camera
+        // (cylindrical billboard), and leans back by a share of the camera's
+        // pitch so a camera above it still sees its face. Never by all of it:
+        // a card that fully faces a camera looking straight down lies flat
+        // and its silhouette spins with every turn of the camera -- the tell
+        // of a billboard. Past `topFadeFrom` the tufts sink away instead and
+        // the painted ground, the same colours, carries the lawn alone.
+        this.lean = 0.6
+        this.topFadeFrom = 48   // degrees of camera pitch
+        this.topFadeTo = 72
+        this.uTuftUp = uniform(new THREE.Vector3(0, 1, 0))
+        this.uTopFade = uniform(1)
 
         // Tuft colour. The base shade is the floor's own uniform -- the same
         // object -- so tuft base and ground cannot drift apart.
@@ -188,8 +198,10 @@ export default class Grass {
 
         // The player's feet press the tufts down.
         this.uCharacterPosition = uniform(new THREE.Vector3())
-        this.uSquashRadius = uniform(0.45)
-        this.uSquashAmount = uniform(0.65)
+        // Gentle and wide: a strong, tight press flicks the tufts down and back
+        // up in a tenth of a second at walking speed.
+        this.uSquashRadius = uniform(0.6)
+        this.uSquashAmount = uniform(0.3)
 
         // Breeze: slow bands of lighter colour rolling across the lawn.
         this.uBreezeStrength = uniform(0.14)
@@ -206,12 +218,20 @@ export default class Grass {
         this.uStarCenter = uniform(new THREE.Color(0xf6dc8a))
         this.uStarGlow = uniform(0.9)
         this.uStarTwinkleSpeed = uniform(2.2)
+        // A star faces the camera fully, so seen from above it would spin with
+        // the camera's turn. Its petals are turned back by the camera's yaw,
+        // weighted by how much the camera looks down (none at eye level, all
+        // of it from straight above): the flower stays put on the ground.
+        this.uStarSpin = uniform(0)
+        this._yaw = null
+        this._yawUnwrapped = 0
 
         // Per-instance values handed from the vertex to the fragment stage.
         const vColor = varyingProperty('vec3', 'vGrassColor')
         const vShape = varyingProperty('vec4', 'vGrassShape')   // aspect, seed, isStar, rotation
         const vGlow = varyingProperty('vec3', 'vGrassGlow')
         const vRoot = varyingProperty('vec3', 'vGrassRoot')
+        const vNormal = varyingProperty('vec3', 'vGrassNormal')
 
         // ─── VERTEX ──────────────────────────────────────────────────────────
         const posNode = Fn(() => {
@@ -248,8 +268,9 @@ export default class Grass {
             const dist = length(vec2(side.mul(this.uCullAspectX), along))
             const R = this.uGrassViewRadius
             const inDisc = mix(float(1), smoothstep(R, R.sub(this.uGrassViewFadeBand), dist), this.uCullEnabled)
-            const far = smoothstep(R.mul(this.uThinStart), R, dist)
-            const keep = step(far.mul(this.uThinAmount), r2.x)
+            const camDist = length(rootXZ.sub(this.uCamPos.xz))
+            const far = smoothstep(this.uThinNear, this.uThinFar, camDist)
+            const keep = smoothstep(0, 0.15, r2.x.sub(far.mul(this.uThinAmount)))
             // Each tuft has its own threshold, so the lawn's border with the
             // dirt is ragged and made of whole tufts, not of shrunken ones.
             const onGrass = step(this.uMinGrass.add(fract(r1.w.mul(5.37)).mul(float(1).sub(this.uMinGrass))), grassMask)
@@ -260,19 +281,20 @@ export default class Grass {
 
             // Feet press the tufts flat.
             const toChar = length(rootXZ.sub(this.uCharacterPosition.xz))
-            const squash = mix(float(1).sub(this.uSquashAmount), float(1), smoothstep(0.1, this.uSquashRadius, toChar))
+            const squash = mix(float(1).sub(this.uSquashAmount), float(1), smoothstep(0.0, this.uSquashRadius, toChar))
 
             const W = this.uTuftWidth.mul(r1.z.mul(0.45).add(0.8)).mul(far.mul(this.uThinGrow).add(1))
-            const H = this.uTuftHeight.mul(r1.w.mul(0.5).add(0.75)).mul(squash).mul(this.uPitchBoost)
+                .mul(this.uTopFade.mul(0.4).add(0.6))
+            const H = this.uTuftHeight.mul(r1.w.mul(0.5).add(0.75)).mul(squash).mul(this.uTopFade)
 
             const root = vec3(rootXZ.x, groundY.sub(0.015), rootXZ.y)
             const gx = positionGeometry.x
             const gy = positionGeometry.y
 
-            // Tufts: rooted on the ground, turned to the camera.
+            // Tufts: rooted on the ground, turned about the vertical to the
+            // camera, leaned back (uTuftUp, see update()).
             const flatRight = vec3(this.uCamRight.x, 0, this.uCamRight.z).normalize()
-            const tuftUp = mix(vec3(0, 1, 0), this.uCamUp, this.uLean).normalize()
-            const tuftPos = root.add(flatRight.mul(gx.mul(W))).add(tuftUp.mul(gy.sub(this.uTuftSink).mul(H)))
+            const tuftPos = root.add(flatRight.mul(gx.mul(W))).add(this.uTuftUp.mul(gy.sub(this.uTuftSink).mul(H)))
             // Stars: facing the camera fully, nestled in the tops of the tufts.
             const S = this.uStarSize.mul(r1.z.mul(0.4).add(0.8))
             const starPos = root.add(vec3(0, this.uTuftHeight.mul(0.62).mul(squash), 0))
@@ -280,6 +302,17 @@ export default class Grass {
                 .add(this.uCamUp.mul(gy.sub(0.5).mul(S)))
             const pos = mix(tuftPos, starPos, isStar)
             vRoot.assign(root.add(vec3(0, 0.04, 0)))
+
+            // The ground's normal under the tuft, from the height field: the
+            // tuft is lit exactly as the slope it stands on, not as flat
+            // ground -- on a hill facing the sun the two differed visibly.
+            const fx = field.invSize.x.mul(0.35)
+            const fz = field.invSize.y.mul(0.35)
+            const hx = texture(field.texture, fieldUv.add(vec2(fx, 0))).level(0).r
+                .sub(texture(field.texture, fieldUv.sub(vec2(fx, 0))).level(0).r)
+            const hz = texture(field.texture, fieldUv.add(vec2(0, fz))).level(0).r
+                .sub(texture(field.texture, fieldUv.sub(vec2(0, fz))).level(0).r)
+            vNormal.assign(normalize(vec3(hx.div(-0.7), 1, hz.div(-0.7))))
 
             // ── Colour, once per tuft ──
             // Breeze: crests of a slow travelling wave, warped by a low-
@@ -338,7 +371,7 @@ export default class Grass {
                 // Five-petal star-flower with a warm centre.
                 const p = st.mul(2).sub(1)
                 const r = length(p)
-                const a = atan(p.y, p.x).add(vShape.w)
+                const a = atan(p.y, p.x).add(vShape.w).add(this.uStarSpin)
                 const petal = abs(cos(a.mul(2.5)))
                 const edge = pow(petal, 2.0).mul(0.55).add(0.38)
                 If(r.greaterThan(edge), () => { Discard() })
@@ -359,7 +392,10 @@ export default class Grass {
         this.material.positionNode = posNode
         this.material.colorNode = colorNode
         this.material.emissiveNode = vGlow
-        applyDefaultLighting(this.material)
+        // Lit with the ground's normal (view space, as normalNode is), and as
+        // lawn: the same gloss and tints the floor gets under it.
+        this.material.normalNode = cameraViewMatrix.mul(vec4(vNormal, 0)).xyz
+        applyDefaultLighting(this.material, { lawn: float(1) })
         // The sun's shadow is looked up at the tuft's ROOT, not at each
         // fragment: a 10 cm card sampled along its height pokes out of the
         // shadow of a tree or of the character and reads as a lit tuft on
@@ -436,10 +472,27 @@ export default class Grass {
 
         this.uCamRight.value.set(e[0], e[1], e[2])
         this.uCamUp.value.set(e[4], e[5], e[6])
+        this.uCamPos.value.copy(cam.position)
+
         // Column 2 of the camera matrix is its +Z, so e[9] = -forward.y =
-        // sin(pitch down). The follow camera sits near 0.33.
-        const down = THREE.MathUtils.clamp((e[9] - 0.35) / 0.55, 0, 1)
-        this.uPitchBoost.value = 1 + down * this.pitchBoostMax
+        // sin(pitch down). The follow camera sits near 0.33 (19 degrees).
+        const pitch = Math.asin(THREE.MathUtils.clamp(e[9], -1, 1))
+        const lean = Math.max(pitch, 0) * this.lean
+        // Lean back = top away from the camera, along its horizontal forward.
+        this.uTuftUp.value.set(dx * Math.sin(lean), Math.cos(lean), dz * Math.sin(lean))
+        // Unwrapped yaw, so the compensation never jumps at +-180 degrees.
+        const yaw = Math.atan2(dx, dz)
+        if (this._yaw !== null) {
+            let d = yaw - this._yaw
+            if (d > Math.PI) d -= Math.PI * 2
+            else if (d < -Math.PI) d += Math.PI * 2
+            this._yawUnwrapped += d
+        }
+        this._yaw = yaw
+        const sp = Math.sin(Math.max(pitch, 0))
+        this.uStarSpin.value = this._yawUnwrapped * sp * sp
+        const deg = THREE.MathUtils.radToDeg(pitch)
+        this.uTopFade.value = 1 - THREE.MathUtils.smoothstep(deg, this.topFadeFrom, this.topFadeTo)
 
         this.uCullEnabled.value = this.enableCharacterCulling ? 1 : 0
         this.uCullAspectX.value = this.cullAspectX
@@ -459,7 +512,8 @@ export default class Grass {
         grid.add(this, 'viewAhead', 0, 20, 0.5).name('Adelanto de la vista')
         grid.add(this, 'cullAspectX', 1, 3, 0.1).name('Aspecto lateral')
         grid.add(this, 'enableCharacterCulling').name('Recorte circular')
-        grid.add(this.uThinStart, 'value', 0, 1, 0.01).name('Aclarado: desde')
+        grid.add(this.uThinNear, 'value', 0, 40, 0.5).name('Aclarado: desde (m)')
+        grid.add(this.uThinFar, 'value', 5, 60, 0.5).name('Aclarado: hasta (m)')
         grid.add(this.uThinAmount, 'value', 0, 1, 0.01).name('Aclarado: cuánto')
         grid.add(this.uThinGrow, 'value', 0, 1.5, 0.01).name('Aclarado: crecen')
         grid.add(this.uMinGrass, 'value', 0, 1, 0.01).name('Máscara mínima')
@@ -472,8 +526,9 @@ export default class Grass {
         tuft.add(this.uMaskStyle, 'value', styles).name('Forma de la mata')
         tuft.add(this.uMaskCutoff, 'value', 0.05, 0.95, 0.01).name('Corte de la máscara')
         tuft.add(this.uTuftSink, 'value', 0, 0.6, 0.01).name('Hundida en el suelo')
-        tuft.add(this.uLean, 'value', 0, 1, 0.01).name('Inclinación hacia cámara')
-        tuft.add(this, 'pitchBoostMax', 0, 3, 0.05).name('Crecen al mirar desde arriba')
+        tuft.add(this, 'lean', 0, 1, 0.01).name('Inclinación (parte del pitch)')
+        tuft.add(this, 'topFadeFrom', 20, 90, 1).name('Desde arriba: se hunden desde (°)')
+        tuft.add(this, 'topFadeTo', 20, 90, 1).name('Desde arriba: ocultas a (°)')
         tuft.add(this.uTipLift, 'value', 0.8, 1.4, 0.01).name('Punta más clara')
         tuft.add(this.uShadeHeight, 'value', 0.05, 1, 0.01).name('Altura de la sombra')
         tuft.add(this.uTuftVariation, 'value', 0, 0.3, 0.005).name('Variación por mata')

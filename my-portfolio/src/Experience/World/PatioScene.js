@@ -167,7 +167,7 @@ export default class PatioScene {
 
         // ── Grass borders (perimeter cliffs) — must blend with floor on day 1.
         if (r.grassBordersModel) {
-            this.pieces.grassBorders = new GrassBorders(r.grassBordersModel, this.floorUniforms)
+            this.pieces.grassBorders = new GrassBorders(r.grassBordersModel, this.floorUniforms, this.pieces.floor?.bakedGrass)
         }
 
         // ── Walls (Forest atlas) — patio boundaries, first thing the user sees.

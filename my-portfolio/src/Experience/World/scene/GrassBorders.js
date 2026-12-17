@@ -4,13 +4,14 @@
  * grass-floor stays invisible.
  */
 import * as THREE from 'three'
+import { float } from 'three/tsl'
 import Experience from '../../Experience.js'
 import { createFloorColorNode } from '../TSL/FloorShader.js'
 import { mergeStaticMeshes } from './SceneUtils.js'
 import { applyDefaultLighting } from './DefaultLighting.js'
 
 export default class GrassBorders {
-    constructor(gltf, sharedUniforms) {
+    constructor(gltf, sharedUniforms, bakedGrass = null) {
         this.experience = new Experience()
         this.scene = this.experience.scene
 
@@ -26,8 +27,8 @@ export default class GrassBorders {
             side: THREE.DoubleSide,
             depthWrite: true
         })
-        material.colorNode = createFloorColorNode(sharedUniforms, { mode: 'grass' })
-        applyDefaultLighting(material)
+        material.colorNode = createFloorColorNode(sharedUniforms, { mode: 'grass', bakedGrass })
+        applyDefaultLighting(material, { lawn: float(1) })
 
         this.root.traverse((child) => {
             if (!child.isMesh) return

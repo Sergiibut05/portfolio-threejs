@@ -2,7 +2,7 @@
  * Floor Shader – TSL
  *
  * Replica del material híbrido de Blender que mezcla:
- *   1. **Grass** (tres verdes planos en manchas sobre fbm, estilo Petit Planet;
+ *   1. **Grass** (tres verdes planos en manchas de ruido Perlin, estilo Petit Planet;
  *      horneado por Floor y compartido con las matas de Grass.js)
  *   2. **Dirt / sand** (Voronoi estilizado, mismos colores que GroundShader)
  *   3. **Slabs overlay** (textura tileada de baldosas modulando en multiply)
@@ -15,7 +15,8 @@
  * Modos:
  *   - 'floor':  máscaras completas (grass + dirt + slabs).
  *   - 'dirt':   solo dirt, ignora máscaras.
- *   - 'grass':  solo grass procedural (para grass-borders, sin slabs/dirt).
+ *   - 'grass':  solo grass (para grass-borders, sin slabs/dirt), del mismo
+ *               horneado que el suelo si se le pasa `bakedGrass`.
  *
  * Las texturas se inyectan **como Three.Texture directamente** (no envueltas
  * en uniforms), porque la función TSL `texture()` exige una instancia válida
@@ -27,9 +28,8 @@ import {
     positionWorld, vertexStage,
     sin, floor, fract,
     smoothstep, clamp, mix, dot,
-    min, max, sqrt, If, sRGBTransferEOTF
+    min, max, sqrt, If, sRGBTransferEOTF, mx_noise_float
 } from 'three/tsl'
-import { fbm, snoise } from './NoiseNodes.js'
 
 // ── Hash helpers (shared with GroundShader) ─────────────────────────────────
 const hash21 = Fn(([p]) => {
@@ -107,50 +107,50 @@ const voronoiDistToEdge = Fn(([p]) => {
 
 // ── Reusable nodes ─────────────────────────────────────────────────────────
 /**
- * The lawn's tone at a world position: two or three flat greens in large soft
+ * The lawn's tone at a world position: three flat greens in soft, rounded
  * blotches, the look of Petit Planet's meadows.
  *
- * Not a gradient. The fBM is POSTERISED into deep / mid / light with narrow
- * transitions, because the painted look is made of flat areas of colour that
- * meet at an edge, not of a smooth ramp. Two things shape that edge:
+ * Gradient (Perlin) noise, not the value noise the rest of the floor uses:
+ * value noise is bilinear between lattice points, and posterised it shows its
+ * lattice as straight and diagonal edges. Two octaves only, the second turned
+ * so the lattices never line up: the edges stay round and clean, and nothing
+ * smaller than a patch crosses a threshold to leave specks or islands. A soft
+ * low-frequency domain warp makes the blobs lobed instead of round.
  *
- *   - a domain warp, so the blotches come out lobed and cloud-like instead of
- *     the round-ish contours raw fBM gives;
- *   - a fine "scallop" noise added before the threshold, roughly the size of a
- *     grass tuft, so where two tones meet the border is a row of bumps rather
- *     than a clean contour line. The tufts in Grass.js take their colour from
- *     this same function at their root, so they draw those bumps out into the
- *     tufted, scalloped edge of the reference.
+ * Posterised into deep / mid / light with narrow, anti-aliased edges, because
+ * the painted look is flat areas of colour meeting at an edge. Inside each
+ * area a faint continuous ramp (uGrassToneGradient) follows the same noise,
+ * so a patch is a touch lighter toward its middle: depth without a pattern.
  *
- * The result is the TONE, unshaded. The floor multiplies it by
- * uGrassGroundShade (the ground is the shade between the tufts); the tufts
- * read it raw at their tips and shade toward that same value at their base,
- * which is why blade and ground meet without a seam.
+ * The result is the TONE, unshaded. Floor, borders and tufts all read it from
+ * one bake (Floor._bakeGrassPalette), so they cannot disagree.
  *
- * `wp` defaults to the fragment's own position; the floor's bake passes the
- * position a texel of the bake texture stands for instead -- see
- * Floor._bakeGrassPalette.
+ * `wp` defaults to the fragment's own position; the bake passes the position a
+ * texel of the bake texture stands for instead.
  */
 export const grassPalette = (uniforms, wp = vertexStage(positionWorld)) => {
     return Fn(() => {
         const p = wp.xz.mul(uniforms.uScale).toVar()
 
-        // Domain warp: bends the blotches into lobes.
+        // Domain warp at half the patch frequency: bends, never tears.
         const warp = vec2(
-            snoise(p.mul(0.7).add(vec2(17.3, 3.1))),
-            snoise(p.mul(0.7).add(vec2(-5.7, 11.9)))
+            mx_noise_float(p.mul(0.5).add(vec2(17.3, 3.1))),
+            mx_noise_float(p.mul(0.5).add(vec2(-5.7, 11.9)))
         )
-        const n = fbm(p.add(warp.mul(uniforms.uGrassWarp)))
+        const q = p.add(warp.mul(uniforms.uGrassWarp)).toVar()
 
-        // Scallops on the threshold, sized in metres (independent of uScale).
-        const scallop = snoise(wp.xz.mul(uniforms.uGrassScallopScale))
-        const v = n.add(scallop.mul(uniforms.uGrassScallopAmp))
+        // Second octave on a turned lattice (0.6 rad), at about twice the
+        // frequency: lobes on the blobs.
+        const q2 = vec2(q.x.mul(0.825).sub(q.y.mul(0.565)), q.x.mul(0.565).add(q.y.mul(0.825)))
+            .mul(2.03).add(vec2(31.1, 7.7))
+        const v = mx_noise_float(q).add(mx_noise_float(q2).mul(uniforms.uGrassDetail)).toVar()
 
         const e = uniforms.uGrassEdge
         const toMid = smoothstep(uniforms.uGrassRampStop1.sub(e), uniforms.uGrassRampStop1.add(e), v)
         const toLight = smoothstep(uniforms.uGrassRampStop2.sub(e), uniforms.uGrassRampStop2.add(e), v)
+        const tone = mix(mix(uniforms.uGrassColor0, uniforms.uGrassColor1, toMid), uniforms.uGrassColor2, toLight)
 
-        return mix(mix(uniforms.uGrassColor0, uniforms.uGrassColor1, toMid), uniforms.uGrassColor2, toLight)
+        return tone.mul(v.mul(uniforms.uGrassToneGradient).add(1))
     })()
 }
 
@@ -207,8 +207,8 @@ export function createFloorColorNode(uniforms, options = {}) {
     // palette baked to a texture in world XZ. See Floor._bakeGrassPalette.
     const bakedGrass = options.bakedGrass || null
 
-    // Pure grass: one fetch from the bake instead of two four-octave fBMs
-    // (32 texture reads) and a colour ramp, on the largest surface on screen.
+    // Pure grass: one fetch from the bake instead of four Perlin noises and a
+    // colour ramp, on the largest surface on screen.
     // Stored sRGB-encoded in 8 bits so the dark greens do not band, hence the
     // decode. The palette varies over half a metre at its finest and a bake
     // texel is a few centimetres, so filtering it loses nothing visible.
@@ -223,6 +223,15 @@ export function createFloorColorNode(uniforms, options = {}) {
 
     return Fn(() => {
         if (mode === 'grass') {
+            // The borders read the floor's bake too (they lie inside its
+            // box): the same texels, so the seam where a hill meets the
+            // floor cannot show, and no live noise on the hills.
+            if (bakedGrass) {
+                const wp = vertexStage(positionWorld)
+                const bakeUv = wp.xz.sub(bakedGrass.origin).mul(bakedGrass.invSize)
+                return vec4(sRGBTransferEOTF(textureNode(bakedGrass.texture, bakeUv).rgb)
+                    .mul(uniforms.uGrassGroundShade), 1.0)
+            }
             return vec4(grassPalette(uniforms).mul(uniforms.uGrassGroundShade), 1.0)
         }
         if (mode === 'dirt') {
