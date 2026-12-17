@@ -11,7 +11,7 @@ import { dayNightTint } from './DayNight.js'
 
 /**
  * FootDust — the little cartoon dust puff that pops out at each footstep
- * (Petit Planet style): a compact cloud of 2-3 round lobes sitting on the
+ * (Petit Planet style): a compact round puff of 1-3 lobes sitting on the
  * ground just behind the foot, which pops in, drifts up/back a touch and is
  * then "eaten away" from one side into a crescent before vanishing.
  *
@@ -23,8 +23,8 @@ import { dayNightTint } from './DayNight.js'
  *     + vec4 (r, g, b, seed). Empty slots have birth = -1e9 → huge age → the
  *     quad collapses to zero size, so nothing is rasterised for them.
  *   - Shape: camera-facing billboard (SpriteNodeMaterial) with a procedural
- *     SDF cloud — a smooth union of 3 circles with a slightly flat bottom.
- *     No texture asset.
+ *     SDF puff — one round ball, or a smooth union of two or three, picked
+ *     per puff from its seed, with a slightly flat bottom. No texture asset.
  *   - Dissolve: an "eraser" circle sweeps in from one side and is SUBTRACTED
  *     from the cloud SDF, so the puff erodes into a crescent instead of just
  *     fading — that is what makes it read as cartoon dust, not smoke.
@@ -51,9 +51,9 @@ export default class FootDust {
 
         this.enabled = true
 
-        // Tunables (world units / seconds). Size = quad edge; the cloud itself
-        // fills ~85 % of the width and ~55 % of the height of the quad.
-        this.uSize = uniform(0.19)        // running puff quad size (cloud ≈ shoe-sized)
+        // Tunables (world units / seconds). Size = quad edge; the puff itself
+        // fills from about half to all of the width and ~60 % of the height.
+        this.uSize = uniform(0.23)        // running puff quad size (cloud ≈ shoe-sized)
         this.walkScale = 0.7              // walking puff size vs running
         this.walkAlpha = 0.8              // walking puff opacity
         this.uLife = uniform(0.42)        // seconds from pop to gone
@@ -140,28 +140,46 @@ export default class FootDust {
         // No depth write means no say over ambient occlusion. See aoMask.js.
         ignoreAO(material)
 
-        // ── Fragment: SDF cloud in quad space (x -0.5..0.5, y 0..1) ──
+        // ── Fragment: SDF puff in quad space (x -0.5..0.5, y 0..1) ──
+        // Every puff draws its own shape from its seed, so a run of steps
+        // never repeats one silhouette: sometimes a single round ball,
+        // sometimes a bean of two, sometimes a soft cluster of three. All of
+        // them round -- the lobes melt into each other with a wide smooth
+        // join instead of the notched cartoon-cloud outline.
         const seed = C.w                       // 0..1, fixed per puff
         const flip = select(seed.lessThan(0.5), float(-1.0), float(1.0))
-        const jit = seed.mul(7.13).fract()     // second pseudo-random from the same seed
+        const h2 = seed.mul(7.13).fract()      // more pseudo-randoms from the same seed
+        const h3 = seed.mul(13.71).add(0.31).fract()
+        const h4 = seed.mul(23.97).add(0.57).fract()
+        const h5 = seed.mul(41.3).add(0.11).fract()
         const q = uv()
-        const p = vec2(q.x.sub(0.5).mul(flip), q.y)
+        // A touch of random squash/stretch so even the single balls differ.
+        const sy = mix(float(0.9), float(1.12), h5)
+        // ×1.2: the widest three-lobe puff spans ±0.53, so the shape space is
+        // ±0.6 across the quad and no lobe is clipped by its edge.
+        const p = vec2(q.x.sub(0.5).mul(flip), q.y.mul(sy)).mul(1.2)
 
-        // Three lobes: big one in the middle, a medium on one side, a small
-        // one on the other — the classic cartoon "poof" silhouette.
-        const c1 = vec2(-0.05, 0.36), r1 = float(0.27).mul(mix(float(0.94), float(1.06), jit))
-        const c2 = vec2(0.21, 0.25), r2 = float(0.19).mul(mix(float(1.08), float(0.92), jit))
-        const c3 = vec2(-0.30, 0.20), r3 = float(0.15)
+        // Main ball: always there, size and offset vary.
+        const r1 = mix(float(0.25), float(0.32), h3)
+        const c1 = vec2(mix(float(-0.07), float(0.05), h2), r1.add(0.05))
+        // Side lobes switch on by seed (about 3 in 4 puffs get the second,
+        // half get the third); a switched-off lobe is moved far off the quad
+        // so it cannot bulge the join.
+        const on2 = smoothstep(0.22, 0.3, h4)
+        const on3 = smoothstep(0.45, 0.55, h2)
+        const r2 = mix(float(0.15), float(0.21), h5)
+        const c2 = vec2(c1.x.add(r1.mul(0.85)), r2.add(0.05)).add(vec2(float(1.0).sub(on2).mul(5.0), 0.0))
+        const r3 = mix(float(0.11), float(0.16), h3)
+        const c3 = vec2(c1.x.sub(r1.mul(0.9)), r3.add(0.05)).add(vec2(float(1.0).sub(on3).mul(-5.0), 0.0))
         const d1 = length(p.sub(c1)).sub(r1)
         const d2 = length(p.sub(c2)).sub(r2)
         const d3 = length(p.sub(c3)).sub(r3)
-        // Polynomial smooth-min so the lobes join with soft "pinches" instead
-        // of hard V notches.
+        // Polynomial smooth-min, wide: the lobes blend into one rounded mass.
         const smin = (x, y, k) => {
             const h = max(k.sub(abs(x.sub(y))), 0.0).div(k)
             return min(x, y).sub(h.mul(h).mul(k).mul(0.25))
         }
-        const k = float(0.06)
+        const k = float(0.14)
         let cloud = smin(smin(d1, d2, k), d3, k)
         // Slightly flattened bottom: it rests ON the ground.
         cloud = max(cloud, float(0.06).sub(p.y))

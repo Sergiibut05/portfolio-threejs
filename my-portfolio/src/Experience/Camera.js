@@ -185,32 +185,44 @@ export default class Camera {
         this.orbitEnabled = false
         this.orbitAutoFollow = false
         // Below zero the view tilts UP past the character at the sky, as in
-        // Petit Planet -- the only way to see the stars and the moon. The lens
-        // itself never goes below orbitMinHeight over the ground: past that
-        // it stays at hip height, the full distance back, and only the aim
-        // rises (see _orbitPlace). It used to keep dropping, and the arm's
-        // cast against the ground pulled it into the character.
+        // Petit Planet -- the only way to see the stars and the moon.
+        //
+        // Three framings, blended by pitch (see _orbitCurves): LOW at
+        // orbitPitchMin, MID at orbitPitchMid, HIGH at orbitPitchMax. From
+        // MID down the lens comes in close and drops to the grass, so at the
+        // bottom he fills about three quarters of the screen height, feet to
+        // hair, with the sky over his head. It used to stay the full distance
+        // back with the lens pinned at hip height: he never got past 42 % of
+        // the frame, and the arm's cast against a rise in the ground behind
+        // him pulled the lens into his legs in one frame (the "jump").
         this.orbitPitchMin = -15          // degrees above the horizontal
+        this.orbitPitchMid = 8            // below this the low framing takes over
         // Never straight down on him: 50 degrees still shows the ground around
         // him and the horizon, like Petit Planet's highest framing.
         this.orbitPitchMax = 50
         this.orbitPitchDefault = 17
-        this.orbitMinHeight = 0.45        // m, lowest the lens goes over the ground
-        // Share of the pitch below that floor that turns into looking up. Not
-        // all of it: the lens is long (35 degrees), and aiming up by the full
-        // amount lifts him out of the bottom of the frame. At 0.6 the sky
-        // fills the top third and he stays whole, feet to hair.
-        this.orbitLookUpGain = 0.6
-        this.orbitDistLow = this.isMobile ? 4.0 : 3.4    // at orbitPitchMin
-        this.orbitDistHigh = this.isMobile ? 5.4 : 4.6   // at orbitPitchMax (Petit Planet: he stays a fifth of the frame)
-        this.orbitDistCurve = 1.0         // exponent on the pitch fraction
-        // Low down the lens WIDENS a little (it used to narrow): from hip
-        // height a 31-degree lens cannot hold him feet to hair and the sky.
-        this.orbitFovLow = this.baseFov + 4
+        // Lowest the lens goes over the ground UNDER IT (a ray down at the
+        // lens, not the character's feet, so a slope behind him lifts it).
+        // Approached softly: orbitFloorSoftness rounds the corner where the
+        // floor takes over, so the descent eases into it instead of stopping.
+        this.orbitMinHeight = 0.3
+        this.orbitFloorSoftness = 0.12
+        // Share of the pitch the floor eats that turns into looking up. Low,
+        // because the lens is already right by him: any more and his feet
+        // leave the bottom of the frame.
+        this.orbitLookUpGain = 0.15
+        this.orbitDistLow = 1.68                          // at orbitPitchMin: ~75 % of the height
+        this.orbitDistMid = this.isMobile ? 4.0 : 3.4     // at orbitPitchMid
+        this.orbitDistHigh = this.isMobile ? 6.2 : 5.3    // at orbitPitchMax (Petit Planet: well back, a sixth of the frame)
+        this.orbitDistCurve = 1.0         // exponent on the pitch fraction (mid -> high)
+        // Low down the lens widens: from the grass, close up, a long lens
+        // cannot hold him whole and the sky too.
+        this.orbitFovLow = 42
+        this.orbitFovMid = this.baseFov + 4
         this.orbitFovHigh = this.baseFov + 8
-        // Low: aim at his waist, so the low lens frames him whole; the sky
-        // comes from the horizon sitting low, plus the look-up below.
-        this.orbitLookLow = -0.25         // look target above the capsule centre
+        // Look target above the capsule centre (which is 0.82 m up).
+        this.orbitLookLow = -0.36
+        this.orbitLookMid = -0.25
         this.orbitLookHigh = -0.2
         this.orbitDamping = 0.07          // s, yaw/pitch smoothing time constant
         this.orbitMouseSens = 0.0045      // rad per CSS px
@@ -462,6 +474,16 @@ export default class Camera {
         this._onLockChange = () => {
             const locked = this._isLocked()
             o.dragging = false
+            // Whatever had the focus keeps it under the capture -- and when
+            // that is a lil-gui control (the debug toggle that turned this
+            // on), lil-gui swallows every keydown and keyup on its panel, so
+            // WASD never reached the character until Esc and a click moved
+            // the focus. Nothing can be typed into with the cursor captured,
+            // so let go of the focus outright.
+            if (locked) {
+                const el = document.activeElement
+                if (el && el !== document.body && typeof el.blur === 'function') el.blur()
+            }
             this._updateCamHint()
             // Nothing is hovered by a cursor nobody can see.
             if (locked) this.experience.world?.raycaster?.clearHover?.()
@@ -585,13 +607,11 @@ export default class Camera {
     /**
      * Where the lens goes and where it aims, for the orbit's pitch.
      *
-     * Above the ground limit this is the plain sphere: lens at `pitch`, aim at
-     * the target. Below it -- looking up -- the lens would sink under
-     * orbitMinHeight, so it stays at that height, still the full distance
-     * back, and the difference goes into the AIM, raised just enough that the
-     * view looks up by the same angle. So the camera looks up at the sky past
-     * him from hip height, as in Petit Planet, instead of crawling along the
-     * ground into his legs.
+     * Above the ground this is the plain sphere: lens at `pitch`, aim at the
+     * target. Near it the lens would sink into the grass, so its height is
+     * held over orbitMinHeight above the ground under it, eased in, and part
+     * of the pitch it loses goes into the AIM, so the view still tilts up at
+     * the sky past him, as in Petit Planet.
      *
      * @returns {number} how far (m) the aim is raised above `target`
      */
@@ -600,9 +620,21 @@ export default class Camera {
         let pitch = o.pitch
         const character = this.experience.world?.character
         if (character && dist > 1e-3) {
-            const floorY = character.groundY + this.orbitMinHeight
-            const sinMin = THREE.MathUtils.clamp((floorY - target.y) / dist, -1, 1)
-            pitch = Math.max(pitch, Math.asin(sinMin))
+            // Ground under where the lens would go, never below his feet.
+            const cp0 = Math.cos(o.pitch)
+            const g = this._groundAt(
+                target.x + Math.sin(o.yaw) * cp0 * dist,
+                target.z + Math.cos(o.yaw) * cp0 * dist,
+                target.y + 0.3)
+            const floorY = Math.max(character.groundY, g ?? -Infinity) + this.orbitMinHeight
+            const rawY = target.y + dist * Math.sin(o.pitch)
+            // Soft max (softplus): equal to rawY well above the floor, the
+            // floor well below it, and a smooth curve between -- so the lens
+            // eases onto the grass rather than stopping dead on it.
+            const w = this.orbitFloorSoftness
+            const x = (rawY - floorY) / Math.max(w, 1e-4)
+            const y = w > 1e-3 && x < 30 ? floorY + w * Math.log1p(Math.exp(x)) : Math.max(rawY, floorY)
+            pitch = Math.asin(THREE.MathUtils.clamp((y - target.y) / dist, -1, 1))
         }
         const cp = Math.cos(pitch)
         dirOut.set(Math.sin(o.yaw) * cp, Math.sin(pitch), Math.cos(o.yaw) * cp)
@@ -611,19 +643,45 @@ export default class Camera {
     }
 
     /**
+     * Height of the ground at (x, z): one ray down through the fixed
+     * colliders, from `fromY`. Trees and fences are skipped as for the arm.
+     * Null when nothing is under it (off the edge of the island).
+     */
+    _groundAt(x, z, fromY) {
+        const physics = this.experience.world?.physics
+        const RAPIER = physics?.RAPIER
+        if (!RAPIER || !physics.world) return null
+        if (!this._groundRay) this._groundRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })
+        const r = this._groundRay
+        r.origin.x = x; r.origin.y = fromY; r.origin.z = z
+        const flags = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS
+        const hit = physics.world.castRay(r, 8, true, flags, undefined, undefined, undefined, this._orbitFilter())
+        return hit ? fromY - hit.timeOfImpact : null
+    }
+
+    /**
      * The pitch curves, for a pitch in radians: distance (before zoom and
      * collision), FOV and look-target height.
      */
     _orbitCurves(pitch, out) {
-        // The curves run from 5 degrees up: below that (looking up at the
-        // sky) the lens stays at its closest framing.
-        const min = THREE.MathUtils.degToRad(Math.max(this.orbitPitchMin, 5))
-        const max = THREE.MathUtils.degToRad(this.orbitPitchMax)
-        const t = THREE.MathUtils.clamp((pitch - min) / Math.max(1e-4, max - min), 0, 1)
-        out.dist = THREE.MathUtils.lerp(this.orbitDistLow, this.orbitDistHigh,
-            Math.pow(t, this.orbitDistCurve))
-        out.fov = THREE.MathUtils.lerp(this.orbitFovLow, this.orbitFovHigh, t)
-        out.look = THREE.MathUtils.lerp(this.orbitLookLow, this.orbitLookHigh, t)
+        const deg = THREE.MathUtils.degToRad
+        const pMin = deg(this.orbitPitchMin)
+        const pMid = Math.max(deg(this.orbitPitchMid), pMin + 1e-3)
+        const pMax = Math.max(deg(this.orbitPitchMax), pMid + 1e-3)
+        const lerp = THREE.MathUtils.lerp
+        if (pitch >= pMid) {
+            const t = Math.pow(THREE.MathUtils.clamp((pitch - pMid) / (pMax - pMid), 0, 1), this.orbitDistCurve)
+            out.dist = lerp(this.orbitDistMid, this.orbitDistHigh, t)
+            out.fov = lerp(this.orbitFovMid, this.orbitFovHigh, t)
+            out.look = lerp(this.orbitLookMid, this.orbitLookHigh, t)
+        } else {
+            // Eased at both ends: no kink where it leaves the mid framing,
+            // and it settles into the low one instead of hitting a stop.
+            const u = THREE.MathUtils.smoothstep((pMid - pitch) / (pMid - pMin), 0, 1)
+            out.dist = lerp(this.orbitDistMid, this.orbitDistLow, u)
+            out.fov = lerp(this.orbitFovMid, this.orbitFovLow, u)
+            out.look = lerp(this.orbitLookMid, this.orbitLookLow, u)
+        }
         return out
     }
 
@@ -653,12 +711,29 @@ export default class Camera {
             }
             if (!this._orbitRot) this._orbitRot = { x: 0, y: 0, z: 0, w: 1 }
             const flags = RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS
-            const hit = physics.world.castShape(
-                pivot, this._orbitRot, dir, this._probe, 0, dist, false,
-                flags, undefined, undefined, undefined, this._orbitFilter())
-            if (hit) {
+            // The GROUND does not pull the lens in: _orbitPlace already keeps
+            // it over the ground under it. A hit whose face looks up (the
+            // probe touched it from above) is ground; that collider is left
+            // out and the cast run again, so a wall beyond it still counts.
+            // Up to three passes: the island's ground is a few big pieces.
+            const base = this._orbitFilter()
+            const skipped = this._armSkip || (this._armSkip = new Set())
+            skipped.clear()
+            const pred = (c) => !skipped.has(c.handle) && (!base || base(c))
+            for (let pass = 0; pass < 3; pass++) {
+                const hit = physics.world.castShape(
+                    pivot, this._orbitRot, dir, this._probe, 0, dist, false,
+                    flags, undefined, undefined, undefined, pred)
+                if (!hit) break
+                // normal2 is on the probe (a ball, so its local frame is the
+                // world's), pointing at what it touched: down means a floor.
+                if (hit.time_of_impact > 0.05 && hit.normal2.y < -0.7) {
+                    skipped.add(hit.collider.handle)
+                    continue
+                }
                 o.hit = true
                 allowed = Math.max(this.orbitMinArm, hit.time_of_impact - 0.05)
+                break
             }
         }
 
@@ -800,10 +875,10 @@ export default class Camera {
         const lift = this._orbitPlace(this.smoothLookAt, dist, dir)
         const arm = this._orbitArm(this.smoothLookAt, dir, dist, dt)
         const desired = this._scratchPos.copy(this.smoothLookAt).addScaledVector(dir, arm)
-        // Last line of defence under the feet; the arm's cast already stops
-        // it at any ground between the target and the lens.
+        // Last line of defence under the feet; _orbitPlace already keeps the
+        // lens over the ground under it.
         const character = this.experience.world?.character
-        if (character) desired.y = Math.max(desired.y, character.groundY + 0.25)
+        if (character) desired.y = Math.max(desired.y, character.groundY + 0.12)
 
         o.blend = Math.min(1, o.blend + dt / 0.6)
         const posAlpha = a + (1 - a) * o.blend * o.blend
@@ -859,6 +934,10 @@ export default class Camera {
             // Called from a click (the debug toggle): the gesture the capture
             // needs. Refused otherwise, and the next click on the game does it.
             this._requestLock?.()
+            // And out of the debug panel: lil-gui eats the keys of whatever
+            // control has the focus (see _onLockChange).
+            const el = document.activeElement
+            if (el && el !== document.body && el.closest?.('.lil-gui')) el.blur()
         } else {
             this._orbit.wasActive = false
             this._orbit.dragging = false
@@ -974,9 +1053,13 @@ export default class Camera {
             // not using.
             const orbitLive = this.orbitActive()
                 && !document.querySelector('.fz-modal-overlay.is-open, .fz-proj.is-open')
-            if (orbitLive !== this._orbitLiveWas) {
+            // A touch on the screen also lets go: no hidden cursor and no
+            // "Alt / Esc" hint on a phone (the device can change mid-session).
+            const touch = this.experience.input?.device === 'touch'
+            if (orbitLive !== this._orbitLiveWas || touch !== this._orbitTouchWas) {
                 this._orbitLiveWas = orbitLive
-                if (!orbitLive) this._exitLock?.()
+                this._orbitTouchWas = touch
+                if (!orbitLive || touch) this._exitLock?.()
                 this._updateCamHint()
             }
 
@@ -1392,19 +1475,24 @@ export default class Camera {
         orbit.add(this, 'orbitAutoDelay', 0, 6, 0.1).name('Auto-seguir tras (s)')
         orbit.add(this, 'orbitAutoRate', 0.1, 4, 0.05).name('Auto-seguir velocidad')
         orbit.add(this, 'orbitPitchMin', -45, 40, 1).name('Pitch mín (°)')
+        orbit.add(this, 'orbitPitchMid', -20, 40, 1).name('Pitch medio (°)')
         orbit.add(this, 'orbitPitchMax', 20, 85, 1).name('Pitch máx (°)')
-        orbit.add(this, 'orbitDistLow', 1, 10, 0.05).name('Distancia a pitch mín')
+        orbit.add(this, 'orbitDistLow', 0.8, 10, 0.05).name('Distancia a pitch mín')
+        orbit.add(this, 'orbitDistMid', 1, 12, 0.05).name('Distancia a pitch medio')
         orbit.add(this, 'orbitDistHigh', 2, 16, 0.05).name('Distancia a pitch máx')
         orbit.add(this, 'orbitDistCurve', 0.3, 3, 0.05).name('Curva distancia (exp)')
         orbit.add(this, 'orbitFovLow', 15, 70, 0.5).name('FOV a pitch mín')
+        orbit.add(this, 'orbitFovMid', 15, 70, 0.5).name('FOV a pitch medio')
         orbit.add(this, 'orbitFovHigh', 15, 80, 0.5).name('FOV a pitch máx')
         orbit.add(this, 'orbitLookLow', -1, 1.5, 0.01).name('Altura mirada pitch mín')
+        orbit.add(this, 'orbitLookMid', -1, 1.5, 0.01).name('Altura mirada pitch medio')
         orbit.add(this, 'orbitLookHigh', -1, 1.5, 0.01).name('Altura mirada pitch máx')
         orbit.add(this, 'orbitDamping', 0.0, 0.4, 0.005).name('Suavizado giro (s)')
         orbit.add(this, 'orbitMouseLook').name('Ratón sin clic (PC)')
             .onChange((v) => { if (!v) this._exitLock?.(); this._updateCamHint() })
         orbit.add(this, 'orbitLockSens', 0.0005, 0.01, 0.0001).name('Sensib. ratón capturado')
-        orbit.add(this, 'orbitMinHeight', 0.1, 1.5, 0.05).name('Altura mín. de la cámara (m)')
+        orbit.add(this, 'orbitMinHeight', 0.05, 1.5, 0.01).name('Altura mín. de la cámara (m)')
+        orbit.add(this, 'orbitFloorSoftness', 0, 0.5, 0.01).name('Suavizado del suelo (m)')
         orbit.add(this, 'orbitLookUpGain', 0, 1, 0.05).name('Mirar arriba (ganancia)')
         orbit.add(this, 'orbitMouseSens', 0.001, 0.015, 0.0005).name('Sensib. ratón (arrastre)')
         orbit.add(this, 'orbitTouchSens', 0.001, 0.02, 0.0005).name('Sensib. táctil')
