@@ -865,7 +865,10 @@ export default class Floor {
 
         // Lawn palette. Baked, so every change re-renders the bake (a couple
         // of ms) -- floor, borders and tufts all read it.
-        const lawn = folder.addFolder('Césped · paleta (Petit Planet)')
+        // Top level, next to the tufts' own "Césped · matas": where anyone tuning
+        // the lawn looks first, not buried in the floor's folder.
+        const lawn = this.debug.ui.addFolder('Césped · paleta (Petit Planet)')
+        lawn.close()
         const rebake = () => this._bakeGrassPalette()
         const lawnColor = (key, label) => {
             lawn.addColor({ [label]: '#' + u[key].value.getHexString() }, label)
@@ -891,7 +894,8 @@ export default class Floor {
 
         // The lawn's lighting extras (DefaultLighting lawnLighting): shared by
         // floor, borders and tufts, live -- no re-bake.
-        const shine = folder.addFolder('Césped · brillo y tintes')
+        const shine = this.debug.ui.addFolder('Césped · brillo y tintes')
+        shine.close()
         const L = lawnLighting
         const lawnRgb = (u, label) => {
             const o = { v: [u.value.r, u.value.g, u.value.b] }

@@ -163,7 +163,9 @@ export default class Grass {
         this.uTuftHeight = uniform(this.tuftHeight)
         // Its silhouette: a black-and-white alpha mask, see GrassTuftMask.js.
         this.tuftMask = createTuftMaskTexture()
-        this.uMaskCutoff = uniform(0.5)
+        // Low: the mask is stored blurred, so a low cut keeps the whole soft
+        // splat and its fingers come out round and full.
+        this.uMaskCutoff = uniform(0.05)
         // Which splat style (GrassTuftMask.js); MASK_STYLES = all of them
         // mixed, one per tuft at random.
         this.uMaskStyle = uniform(0)
@@ -501,7 +503,7 @@ export default class Grass {
     }
 
     setDebug() {
-        const folder = this.debug.ui.addFolder('Grass')
+        const folder = this.debug.ui.addFolder('Césped · matas (Grass)')
         folder.close()
         this.debugFolder = folder
 
@@ -524,7 +526,7 @@ export default class Grass {
         const styles = Object.fromEntries(MASK_STYLE_NAMES.map((n, i) => [n, i]))
         styles['Mezcla de todas'] = MASK_STYLES
         tuft.add(this.uMaskStyle, 'value', styles).name('Forma de la mata')
-        tuft.add(this.uMaskCutoff, 'value', 0.05, 0.95, 0.01).name('Corte de la máscara')
+        tuft.add(this.uMaskCutoff, 'value', 0.01, 0.95, 0.01).name('Corte de la máscara')
         tuft.add(this.uTuftSink, 'value', 0, 0.6, 0.01).name('Hundida en el suelo')
         tuft.add(this, 'lean', 0, 1, 0.01).name('Inclinación (parte del pitch)')
         tuft.add(this, 'topFadeFrom', 20, 90, 1).name('Desde arriba: se hunden desde (°)')

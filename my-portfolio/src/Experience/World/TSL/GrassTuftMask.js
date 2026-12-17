@@ -90,7 +90,9 @@ function paintSplat(ctx, style, rand) {
         // Never past the edge of the cell: a finger cut flat by it reads as
         // a stump. Distance to the border along this direction, less the
         // finger's own half-width and the blur's reach.
-        const pad = w / 2 + style.blur * S * 2 + 1
+        // 2.5 blur widths: at a cut as low as 0.05 even the blur's faint tail
+        // must end inside the cell, or the tuft shows a straight edge.
+        const pad = w / 2 + style.blur * S * 2.5 + 1
         const lim = Math.min(
             dx > 0 ? (S - pad - c) / dx : dx < 0 ? (pad - c) / dx : Infinity,
             dy > 0 ? (S - pad - cy) / dy : dy < 0 ? (pad - cy) / dy : Infinity)
