@@ -7,7 +7,7 @@ import {
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
-import { createTuftMaskTexture, TUFT_VARIANTS, TUFT_BAND } from './TSL/GrassTuftMask.js'
+import { createTuftMaskTexture, TUFT_VARIANTS, MASK_STYLES, MASK_STYLE_NAMES, MASK_CELL, MASK_MARGIN } from './TSL/GrassTuftMask.js'
 import { dayNightLitTint } from './DayNight.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { AO_MASK } from './aoMask.js'
@@ -80,8 +80,8 @@ export default class Grass {
         this.cullAspectX = options.cullAspectX ?? 1.0
         this.enableCharacterCulling = options.enableCharacterCulling ?? true
 
-        this.tuftWidth = options.tuftWidth ?? 0.24
-        this.tuftHeight = options.tuftHeight ?? 0.11
+        this.tuftWidth = options.tuftWidth ?? 0.18
+        this.tuftHeight = options.tuftHeight ?? 0.18
 
         this.setGeometry()
         this.setMaterial()
@@ -157,6 +157,12 @@ export default class Grass {
         // Its silhouette: a black-and-white alpha mask, see GrassTuftMask.js.
         this.tuftMask = createTuftMaskTexture()
         this.uMaskCutoff = uniform(0.5)
+        // Which splat style (GrassTuftMask.js); MASK_STYLES = all of them
+        // mixed, one per tuft at random.
+        this.uMaskStyle = uniform(0)
+        // The splat is round, with fingers all round it: its lower part is
+        // sunk into the ground so only the upper fingers show, ankle-high.
+        this.uTuftSink = uniform(0.3)
         // 0 = upright cards, 1 = facing the camera. Facing it, a tuft reads as
         // the same rounded puff from any pitch; upright, a camera looking
         // down sees slivers.
@@ -266,7 +272,7 @@ export default class Grass {
             // Tufts: rooted on the ground, turned to the camera.
             const flatRight = vec3(this.uCamRight.x, 0, this.uCamRight.z).normalize()
             const tuftUp = mix(vec3(0, 1, 0), this.uCamUp, this.uLean).normalize()
-            const tuftPos = root.add(flatRight.mul(gx.mul(W))).add(tuftUp.mul(gy.mul(H)))
+            const tuftPos = root.add(flatRight.mul(gx.mul(W))).add(tuftUp.mul(gy.sub(this.uTuftSink).mul(H)))
             // Stars: facing the camera fully, nestled in the tops of the tufts.
             const S = this.uStarSize.mul(r1.z.mul(0.4).add(0.8))
             const starPos = root.add(vec3(0, this.uTuftHeight.mul(0.62).mul(squash), 0))
@@ -320,8 +326,13 @@ export default class Grass {
             const variant = floor(pick.mul(TUFT_VARIANTS))
             const mirror = step(0.5, fract(pick.mul(TUFT_VARIANTS)))
             const mu = mix(st.x, float(1).sub(st.x), mirror)
-            const mv = variant.add(float(0.01).add(st.y.mul(TUFT_BAND - 0.02))).div(TUFT_VARIANTS)
-            const coverage = texture(this.tuftMask, vec2(mu, mv)).r
+            const randomStyle = floor(fract(pick.mul(53.7)).mul(MASK_STYLES))
+            const style = mix(this.uMaskStyle, randomStyle, step(MASK_STYLES - 0.5, this.uMaskStyle))
+            const inner = (MASK_CELL - 2 * MASK_MARGIN) / MASK_CELL
+            const m0 = MASK_MARGIN / MASK_CELL
+            const maskU = style.add(mu.mul(inner).add(m0)).div(MASK_STYLES)
+            const maskV = variant.add(st.y.mul(inner).add(m0)).div(TUFT_VARIANTS)
+            const coverage = texture(this.tuftMask, vec2(maskU, maskV)).r
 
             If(vShape.z.greaterThan(0.5), () => {
                 // Five-petal star-flower with a warm centre.
@@ -456,7 +467,11 @@ export default class Grass {
         const tuft = folder.addFolder('Matas')
         tuft.add(this.uTuftWidth, 'value', 0.05, 0.8, 0.01).name('Ancho')
         tuft.add(this.uTuftHeight, 'value', 0.02, 0.5, 0.005).name('Alto')
+        const styles = Object.fromEntries(MASK_STYLE_NAMES.map((n, i) => [n, i]))
+        styles['Mezcla de todas'] = MASK_STYLES
+        tuft.add(this.uMaskStyle, 'value', styles).name('Forma de la mata')
         tuft.add(this.uMaskCutoff, 'value', 0.05, 0.95, 0.01).name('Corte de la máscara')
+        tuft.add(this.uTuftSink, 'value', 0, 0.6, 0.01).name('Hundida en el suelo')
         tuft.add(this.uLean, 'value', 0, 1, 0.01).name('Inclinación hacia cámara')
         tuft.add(this, 'pitchBoostMax', 0, 3, 0.05).name('Crecen al mirar desde arriba')
         tuft.add(this.uTipLift, 'value', 0.8, 1.4, 0.01).name('Punta más clara')
