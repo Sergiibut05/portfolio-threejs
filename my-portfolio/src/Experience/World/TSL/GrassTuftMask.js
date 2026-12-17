@@ -37,45 +37,69 @@ function rng(seed) {
 
 function paintVariant(ctx, top, rand) {
     const base = top + GUTTER + H       // y of the root line (canvas y grows down)
+    const cx = W / 2
 
-    // Mound: the tuft's solid lower part, full width, rounded at the ends.
-    ctx.beginPath()
-    ctx.ellipse(W / 2, base, W * 0.47, H * 0.3, 0, Math.PI, 0)
-    ctx.lineTo(W / 2 - W * 0.47, base)
-    ctx.fill()
-
-    // Blades: a fan, taller in the middle, leaning outward toward the sides.
-    const n = 9 + Math.floor(rand() * 4)
+    // A little rosette, as in the Petit Planet lawn: fat rounded leaflets
+    // fanned out from the root -- tall in the middle, shorter and lower toward
+    // the sides -- each ending in a soft point, with the odd small tooth on
+    // its flank. Not blades: at 10 cm on screen a thin blade only shimmers,
+    // and the reference's tufts read as bumpy little clumps.
+    const n = 6 + Math.floor(rand() * 2)
+    const spread = 1.3                                   // radians each side
     for (let i = 0; i < n; i++) {
-        const t = (i + 0.2 + rand() * 0.6) / n          // 0..1 across
-        const x = W * (0.07 + 0.86 * t)
-        const centre = 1 - Math.pow(2 * t - 1, 2) * 0.5
-        const h = H * (0.55 + 0.4 * rand()) * centre
-        const w = W * (0.075 + 0.045 * rand())
-        const lean = (t - 0.5) * W * 0.12 + (rand() - 0.5) * W * 0.06
-        const tipX = x + lean
-        const tipY = base - h
+        const u = (i + 0.5) / n * 2 - 1                   // -1..1 across
+        const a = u * spread + (rand() - 0.5) * 0.18      // angle from vertical
+        const len = H * (0.64 + 0.24 * rand()) * (1 - 0.22 * Math.abs(u))
+        const wid = H * (0.145 + 0.035 * rand())             // leaflet half-width
+        const dx = Math.sin(a), dy = -Math.cos(a)         // canvas y is down
+        const lx = cx + dx * len * 0.52
+        const ly = base + dy * len * 0.52
 
+        // Body of the leaflet.
         ctx.beginPath()
-        ctx.moveTo(x - w / 2, base)
-        // Left flank bulges out a little, then curls in to the tip.
-        ctx.quadraticCurveTo(x - w * 0.55 + lean * 0.4, base - h * 0.62, tipX, tipY)
-        ctx.quadraticCurveTo(x + w * 0.55 + lean * 0.4, base - h * 0.58, x + w / 2, base)
+        ctx.ellipse(lx, ly, wid, len * 0.5, a, 0, Math.PI * 2)
+        ctx.fill()
+
+        // Soft point past the end of it.
+        const tx = cx + dx * len * 1.06, ty = base + dy * len * 1.06
+        const px = -dy, py = dx                           // across the leaflet
+        ctx.beginPath()
+        ctx.moveTo(lx + dx * len * 0.3 + px * wid * 0.62, ly + dy * len * 0.3 + py * wid * 0.62)
+        ctx.lineTo(tx, ty)
+        ctx.lineTo(lx + dx * len * 0.3 - px * wid * 0.62, ly + dy * len * 0.3 - py * wid * 0.62)
         ctx.closePath()
         ctx.fill()
-        // Round the tip: a stroke with round joins softens the point into the
-        // rounded dab the reference is painted with.
         ctx.stroke()
+
+        // An occasional small tooth on the outer flank.
+        if (rand() < 0.35) {
+            const side = u === 0 ? (rand() < 0.5 ? -1 : 1) : Math.sign(u)
+            const k = 0.45 + rand() * 0.3                 // how far up the leaflet
+            const bx = cx + dx * len * k + px * wid * 0.85 * side
+            const by = base + dy * len * k + py * wid * 0.85 * side
+            const ta = a + side * 0.75                    // tooth leans outward-up
+            const tl = wid * (0.45 + 0.3 * rand())
+            ctx.beginPath()
+            ctx.moveTo(bx - dx * wid * 0.45, by - dy * wid * 0.45)
+            ctx.lineTo(bx + Math.sin(ta) * tl, by - Math.cos(ta) * tl)
+            ctx.lineTo(bx + dx * wid * 0.45, by + dy * wid * 0.45)
+            ctx.closePath()
+            ctx.fill()
+            ctx.stroke()
+        }
     }
+
+    // Solid heart at the root, so the tuft is closed where it meets the
+    // ground of its own colour.
+    ctx.beginPath()
+    ctx.ellipse(cx, base, H * 0.72, H * 0.24, 0, Math.PI, 0)
+    ctx.closePath()
+    ctx.fill()
 }
 
-let cached = null
-
-/** One shared texture for every Grass instance. */
-export function createTuftMaskTexture(seed = 7) {
-    if (cached) return cached
+/** Paint the mask atlas onto a canvas (exported for previews). */
+export function paintTuftMask(canvas, seed = 7) {
     const rowH = H + GUTTER
-    const canvas = document.createElement('canvas')
     canvas.width = W
     canvas.height = rowH * TUFT_VARIANTS
     const ctx = canvas.getContext('2d')
@@ -84,14 +108,30 @@ export function createTuftMaskTexture(seed = 7) {
     ctx.fillStyle = '#fff'
     ctx.strokeStyle = '#fff'
     ctx.lineJoin = 'round'
-    ctx.lineWidth = 11
+    ctx.lineWidth = 5
 
     const rand = rng(seed)
     // Canvas rows go top-down; texture v goes bottom-up (flipY), so variant k
     // is painted in band (VARIANTS - 1 - k) and lands at v in [k, k+1] / N.
     for (let k = 0; k < TUFT_VARIANTS; k++) {
+        ctx.save()
+        // Keep each variant inside its own band: nothing may spill into the
+        // gutter of the next one down.
+        ctx.beginPath()
+        ctx.rect(0, (TUFT_VARIANTS - 1 - k) * rowH + GUTTER, W, H)
+        ctx.clip()
         paintVariant(ctx, (TUFT_VARIANTS - 1 - k) * rowH, rand)
+        ctx.restore()
     }
+    return canvas
+}
+
+let cached = null
+
+/** One shared texture for every Grass instance. */
+export function createTuftMaskTexture(seed = 7) {
+    if (cached) return cached
+    const canvas = paintTuftMask(document.createElement('canvas'), seed)
 
     const tex = new THREE.CanvasTexture(canvas)
     tex.colorSpace = THREE.NoColorSpace
