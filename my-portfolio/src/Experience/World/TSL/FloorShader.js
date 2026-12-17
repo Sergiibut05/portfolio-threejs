@@ -122,13 +122,17 @@ const voronoiDistToEdge = Fn(([p]) => {
  * area a faint continuous ramp (uGrassToneGradient) follows the same noise,
  * so a patch is a touch lighter toward its middle: depth without a pattern.
  *
+ * `inside` (the bake passes the grass field's blurred mask) fades the tones
+ * into the middle green toward the lawn's edge, so a patch of another green
+ * never ends against the dirt.
+ *
  * The result is the TONE, unshaded. Floor, borders and tufts all read it from
  * one bake (Floor._bakeGrassPalette), so they cannot disagree.
  *
  * `wp` defaults to the fragment's own position; the bake passes the position a
  * texel of the bake texture stands for instead.
  */
-export const grassPalette = (uniforms, wp = vertexStage(positionWorld)) => {
+export const grassPalette = (uniforms, wp = vertexStage(positionWorld), inside = null) => {
     return Fn(() => {
         const p = wp.xz.mul(uniforms.uScale).toVar()
 
@@ -150,7 +154,12 @@ export const grassPalette = (uniforms, wp = vertexStage(positionWorld)) => {
         const toLight = smoothstep(uniforms.uGrassRampStop2.sub(e), uniforms.uGrassRampStop2.add(e), v)
         const tone = mix(mix(uniforms.uGrassColor0, uniforms.uGrassColor1, toMid), uniforms.uGrassColor2, toLight)
 
-        return tone.mul(v.mul(uniforms.uGrassToneGradient).add(1))
+        const shaded = tone.mul(v.mul(uniforms.uGrassToneGradient).add(1))
+        if (!inside) return shaded
+        // Near the lawn's edge, fade softly into the middle green: no ramp,
+        // no threshold, so the fade itself draws no new contour.
+        const interior = smoothstep(uniforms.uGrassEdgeFadeLow, uniforms.uGrassEdgeFadeHigh, inside)
+        return mix(uniforms.uGrassColor1, shaded, interior)
     })()
 }
 

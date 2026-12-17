@@ -57,14 +57,14 @@ const pointSlots = Array.from({ length: MAX_POINT_LIGHTS }, () => ({
 export const lawnLighting = {
     // The light that is NOT the sun (ambient + sky) tinted cool: shade on the
     // lawn turns blue-green instead of just darker, the anime-painting way.
-    shadeTint: uniform(new THREE.Color(0.86, 1.0, 1.16)),
+    shadeTint: uniform(new THREE.Color(0.8, 1.0, 1.08)),
     // And the sun's own light a touch warm, so lit grass leans yellow-green.
     sunTint: uniform(new THREE.Color(1.06, 1.03, 0.9)),
     // A broad, soft gloss where the sun would reflect off the lawn (half-vector
     // lobe on the ground normal): the bright sheen of grass looked at toward
     // the sun. Shadowed areas get none.
     sheen: uniform(1.1),
-    sheenPower: uniform(4.0),
+    sheenPower: uniform(8.0),
     sheenColor: uniform(new THREE.Color(0xf4ffb0)),
     // Grazing-angle lift: lawn seen edge-on (far away) picks up the sky, so
     // the distance glows lighter instead of going flat and dark.

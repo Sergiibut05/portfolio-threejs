@@ -66,6 +66,33 @@ const GRASS_BAKE_SIZE = 2048
  */
 const GRASS_FIELD_SIZE = 512
 
+/**
+ * Width, in metres, of the blur that tells how far inside the lawn a point is
+ * (the grass field's B channel). Roughly the band along the lawn's edge where
+ * its greens settle into one.
+ */
+const EDGE_BLUR_METRES = 2.2
+
+/** In-place separable box blur of an N x N float grid, edges clamped. */
+function boxBlur(a, N, r) {
+    const tmp = new Float32Array(N)
+    const w = 1 / (2 * r + 1)
+    for (let pass = 0; pass < 2; pass++) {
+        for (let line = 0; line < N; line++) {
+            const at = pass === 0
+                ? (i) => line * N + i          // rows
+                : (i) => i * N + line          // columns
+            let sum = 0
+            for (let i = -r; i <= r; i++) sum += a[at(Math.min(N - 1, Math.max(0, i)))]
+            for (let i = 0; i < N; i++) {
+                tmp[i] = sum * w
+                sum += a[at(Math.min(N - 1, i + r + 1))] - a[at(Math.max(0, i - r))]
+            }
+            for (let i = 0; i < N; i++) a[at(i)] = tmp[i]
+        }
+    }
+}
+
 /** Same response as shader `smoothstep(uGrassMaskLow, uGrassMaskHigh, lum)` — CPU-side. */
 function grassMaskBlendCpu(lum, low, high) {
     const denom = Math.max(1e-6, high - low)
@@ -348,13 +375,26 @@ export default class Floor {
         })
         target.texture.name = 'Floor grass bake'
 
+        this.bakedGrass = {
+            texture: target.texture,
+            origin: uniform(new THREE.Vector2(minX, minZ)),
+            invSize: uniform(new THREE.Vector2(1 / sizeX, 1 / sizeZ))
+        }
+        this._bakeBox = { minX, minZ, sizeX, sizeZ }
+
+        // The field over the same box: its B channel says how far inside the
+        // lawn a point is (see getGrassField), and the palette goes flat
+        // toward the lawn's edge with it.
+        const field = this.getGrassField()
+
         const at = vec3(
             float(minX).add(uv().x.mul(sizeX)),
             float(0),
             float(minZ).add(uv().y.mul(sizeZ))
         )
+        const inside = field ? textureNode(field.texture, uv()).b : float(1)
         const material = new THREE.MeshBasicNodeMaterial()
-        material.fragmentNode = vec4(sRGBTransferOETF(grassPalette(this.uniforms, at)), 1)
+        material.fragmentNode = vec4(sRGBTransferOETF(grassPalette(this.uniforms, at, inside)), 1)
         this._grassBake = { target, material, quad: new THREE.QuadMesh(material) }
         this._renderGrassBake()
         // Kept only where the panel can ask for a re-bake.
@@ -362,13 +402,6 @@ export default class Floor {
             material.dispose()
             this._grassBake.quad = null
         }
-
-        this.bakedGrass = {
-            texture: target.texture,
-            origin: uniform(new THREE.Vector2(minX, minZ)),
-            invSize: uniform(new THREE.Vector2(1 / sizeX, 1 / sizeZ))
-        }
-        this._bakeBox = { minX, minZ, sizeX, sizeZ }
         return true
     }
 
@@ -481,6 +514,19 @@ export default class Floor {
             }
         }
 
+        // B: the mask blurred over about EDGE_BLUR_METRES -- how far inside
+        // the lawn a point is. 0.5 on the edge itself, 1 well inside. The
+        // palette bake uses it to let the tones settle into one before the
+        // lawn ends, so no patch of another green is cut off by the dirt.
+        // Where there is no floor at all (under the border hills) it counts
+        // as lawn, so the hills keep their patches.
+        const inside = new Float32Array(N * N)
+        for (let k = 0; k < N * N; k++) inside[k] = height[k] < -999 ? 1 : mask[k]
+        const texel = Math.max(sizeX, sizeZ) / N
+        const radius = Math.max(1, Math.round(EDGE_BLUR_METRES / texel / 2))
+        boxBlur(inside, N, radius)
+        boxBlur(inside, N, radius)
+
         // Half floats: filterable on both backends (WebGL2 and WebGPU), so the
         // tufts get a bilinear height instead of 20 cm terraces.
         const data = new Uint16Array(N * N * 4)
@@ -489,6 +535,7 @@ export default class Floor {
         for (let k = 0; k < N * N; k++) {
             data[k * 4] = toHalf(height[k])
             data[k * 4 + 1] = toHalf(mask[k])
+            data[k * 4 + 2] = toHalf(inside[k])
             data[k * 4 + 3] = one
         }
         if (this.grassField) {
@@ -528,6 +575,7 @@ export default class Floor {
      */
     _rebuildGrassInstances() {
         if (this.grassField) this.getGrassField(undefined, true)
+        this._bakeGrassPalette()
     }
 
     _refreshGrassMaskShaderAndSpawn() {
@@ -889,6 +937,8 @@ export default class Floor {
         lawn.add(u.uGrassWarp, 'value', 0, 3, 0.05).name('Deformación').onFinishChange(rebake)
         lawn.add(u.uGrassDetail, 'value', 0, 1, 0.01).name('Detalle (2ª octava)').onFinishChange(rebake)
         lawn.add(u.uGrassToneGradient, 'value', 0, 0.3, 0.005).name('Degradado dentro del tono').onFinishChange(rebake)
+        lawn.add(u.uGrassEdgeFadeLow, 'value', 0.3, 1, 0.01).name('Borde: un solo verde hasta').onFinishChange(rebake)
+        lawn.add(u.uGrassEdgeFadeHigh, 'value', 0.3, 1, 0.01).name('Borde: manchas desde').onFinishChange(rebake)
         lawn.add(u.uGrassGroundShade, 'value', 0.5, 1.1, 0.01).name('Suelo bajo la hierba')
         lawn.add(u.uGrassAo, 'value', 0, 1, 0.05).name('Oclusión (suelo y matas)')
 
@@ -965,7 +1015,7 @@ export function createDefaultFloorUniforms() {
         // Lawn palette (Petit Planet): three flat greens in soft blotches --
         // see grassPalette in FloorShader.js. Baked once; the floor, the
         // borders and the tufts of Grass.js all sample that one bake.
-        uScale: uniform(0.38),
+        uScale: uniform(0.3),
         uGrassColor0: uniform(new THREE.Color(0x3f8f3a)),   // deep
         uGrassColor1: uniform(new THREE.Color(0x58ab44)),   // mid
         uGrassColor2: uniform(new THREE.Color(0x76c452)),   // light
@@ -977,6 +1027,11 @@ export function createDefaultFloorUniforms() {
         uGrassDetail: uniform(0.3),
         // Faint ramp inside each tone, following the same noise.
         uGrassToneGradient: uniform(0.06),
+        // Toward the lawn's edge (the field's blurred mask: 0.5 on the edge,
+        // 1 well inside) the patches fade into the middle green, so no tone
+        // change is cut off by the dirt right at the border.
+        uGrassEdgeFadeLow: uniform(0.62),
+        uGrassEdgeFadeHigh: uniform(0.92),
         // The ground between the tufts and the base of every tuft: 1 = the
         // tone itself, so ground and grass are one colour and only the tufted
         // borders between tones (and the shadows) show the tufts.

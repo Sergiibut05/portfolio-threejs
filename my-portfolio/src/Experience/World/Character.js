@@ -114,13 +114,11 @@ export default class Character {
          * Invisible from the follow camera, which never looks at his feet, and
          * obvious the moment you fly the free camera down to them.
          *
-         * Left at its original value on purpose. Lowering him to -0.045 does
-         * put the soles on the floor, but that is a change to how the game
-         * looks for everyone, decided from one free-camera screenshot, and the
-         * follow camera never shows it. The slider in the debug panel is there
-         * to take that shot; the default stays where it has always been.
+         * With the closer orbit camera the gap shows, so the lift is gone: 0,
+         * the soles on the capsule bottom, chosen by eye on a real device with
+         * the slider in the debug panel ("Altura de los pies").
          */
-        this.footOffset = 0.07 * 0.85
+        this.footOffset = 0
 
         // Where you are standing when the world opens.
         //

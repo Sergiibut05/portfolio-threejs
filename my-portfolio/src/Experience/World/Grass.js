@@ -99,6 +99,15 @@ export default class Grass {
         return this.gridSize * this.gridSize
     }
 
+    /** Tufts per square metre: the same knob as cellSize, the other way up. */
+    get density() {
+        return 1 / (this.cellSize * this.cellSize)
+    }
+
+    set density(d) {
+        this.cellSize = 1 / Math.sqrt(Math.max(d, 1))
+    }
+
     setGeometry() {
         this.geometry?.dispose()
         // One quad: x in [-0.5, 0.5], y in [0, 1]. The normal is straight up
@@ -508,7 +517,7 @@ export default class Grass {
         this.debugFolder = folder
 
         const grid = folder.addFolder('Rejilla y recorte')
-        grid.add(this, 'cellSize', 0.1, 0.6, 0.01).name('Celda (m)').onFinishChange(() => this._resize())
+        grid.add(this, 'cellSize', 0.08, 0.6, 0.01).name('Celda (m)').onFinishChange(() => this._resize())
         grid.add(this, 'viewRadius', 5, 40, 0.5).name('Radio visible').onFinishChange(() => this._resize())
         grid.add(this, 'viewFadeBand', 0.5, 10, 0.5).name('Fundido del borde')
         grid.add(this, 'viewAhead', 0, 20, 0.5).name('Adelanto de la vista')
@@ -521,6 +530,11 @@ export default class Grass {
         grid.add(this.uMinGrass, 'value', 0, 1, 0.01).name('Máscara mínima')
 
         const tuft = folder.addFolder('Matas')
+        // Density first, where it is looked for. The cell slider below is the
+        // same thing in metres; refresh it when this one moves.
+        const cellCtl = grid.controllers.find((c) => c.property === 'cellSize')
+        tuft.add(this, 'density', 5, 150, 1).name('Densidad (matas/m²)')
+            .onFinishChange(() => { this._resize(); cellCtl?.updateDisplay() })
         tuft.add(this.uTuftWidth, 'value', 0.05, 0.8, 0.01).name('Ancho')
         tuft.add(this.uTuftHeight, 'value', 0.02, 0.5, 0.005).name('Alto')
         const styles = Object.fromEntries(MASK_STYLE_NAMES.map((n, i) => [n, i]))
