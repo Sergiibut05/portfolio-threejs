@@ -20,13 +20,14 @@
  * are configurable both via constructor options and the debug GUI.
  */
 import * as THREE from 'three'
-import { uniform, vec3, vec4, float, uv, sRGBTransferOETF } from 'three/tsl'
+import { uniform, vec3, vec4, float, uv, sRGBTransferOETF, texture as textureNode, smoothstep, mix, mrt } from 'three/tsl'
 import Experience from '../../Experience.js'
 import { createFloorColorNode, grassPalette } from '../TSL/FloorShader.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
 import { applyDefaultLighting } from './DefaultLighting.js'
+import { AO_MASK } from '../aoMask.js'
 
 const _vA = new THREE.Vector3()
 const _vB = new THREE.Vector3()
@@ -250,6 +251,19 @@ export default class Floor {
             slabsChannel: this.slabsConfig.channel,
             debugSlabsMask: this.slabsConfig.debug
         }).mul(vec4(dayNightLitTint, 1.0))
+
+        // Where the floor is lawn it receives the same share of ambient
+        // occlusion as the tufts standing on it (Grass.js reads uGrassAo too).
+        // Full AO on the ground and a share on the tufts was a visible seam:
+        // the ground between tufts darkened under every tree and wall and the
+        // tufts stayed bright.
+        if (maskTex) {
+            const m = textureNode(maskTex, uv())
+            const lum = m.r.mul(0.299).add(m.g.mul(0.587)).add(m.b.mul(0.114))
+            const lawn = smoothstep(this.uniforms.uGrassMaskLow, this.uniforms.uGrassMaskHigh, lum)
+            const ao = mix(float(1), this.uniforms.uGrassAo, lawn)
+            material.mrtNode = mrt({ [AO_MASK]: vec4(ao, ao, ao, 1) })
+        }
 
         mesh.material?.dispose?.()
         mesh.material = material
@@ -870,6 +884,7 @@ export default class Floor {
         lawn.add(u.uGrassScallopScale, 'value', 0.5, 8, 0.1).name('Festón: escala').onFinishChange(rebake)
         lawn.add(u.uGrassScallopAmp, 'value', 0, 0.3, 0.005).name('Festón: fuerza').onFinishChange(rebake)
         lawn.add(u.uGrassGroundShade, 'value', 0.5, 1.1, 0.01).name('Suelo bajo la hierba')
+        lawn.add(u.uGrassAo, 'value', 0, 1, 0.05).name('Oclusión (suelo y matas)')
 
         const grassFolder = folder.addFolder('Grass mask (GPU / floor shader)')
         grassFolder
@@ -938,6 +953,8 @@ export function createDefaultFloorUniforms() {
         // tone itself, so ground and grass are one colour and only the tufted
         // borders between tones (and the shadows) show the tufts.
         uGrassGroundShade: uniform(1.0),
+        // Share of the ambient occlusion the lawn (ground and tufts) receives.
+        uGrassAo: uniform(0.35),
 
         // Dirt / sand palette
         uSandColor1: uniform(new THREE.Color(0.791, 0.352, 0.122)),

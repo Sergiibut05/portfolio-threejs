@@ -7,6 +7,7 @@ import {
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { hashTexture, smoothNoiseTexture } from './TSL/NoiseNodes.js'
+import { createTuftMaskTexture, TUFT_VARIANTS, TUFT_BAND } from './TSL/GrassTuftMask.js'
 import { dayNightLitTint } from './DayNight.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { AO_MASK } from './aoMask.js'
@@ -79,8 +80,8 @@ export default class Grass {
         this.cullAspectX = options.cullAspectX ?? 1.0
         this.enableCharacterCulling = options.enableCharacterCulling ?? true
 
-        this.tuftWidth = options.tuftWidth ?? 0.3
-        this.tuftHeight = options.tuftHeight ?? 0.12
+        this.tuftWidth = options.tuftWidth ?? 0.24
+        this.tuftHeight = options.tuftHeight ?? 0.11
 
         this.setGeometry()
         this.setMaterial()
@@ -140,9 +141,11 @@ export default class Grass {
         this.uThinStart = uniform(0.5)
         this.uThinAmount = uniform(0.55)
         this.uThinGrow = uniform(0.45)
-        // Tufts only where the floor is (nearly) all grass: on the blend toward
-        // dirt they would stand green on sand. They shrink across the band.
-        this.uMinGrass = uniform(0.5)
+        // Tufts only where the floor is ALL grass. On the blend toward dirt
+        // the ground is part sand, and a green tuft standing on it is exactly
+        // the seam that must not show: the painted blend carries the border on
+        // its own, and the tufts start where it is finished.
+        this.uMinGrass = uniform(0.94)
 
         // Camera basis for the billboards
         this.uCamRight = uniform(new THREE.Vector3(1, 0, 0))
@@ -151,9 +154,9 @@ export default class Grass {
         // Tuft shape
         this.uTuftWidth = uniform(this.tuftWidth)
         this.uTuftHeight = uniform(this.tuftHeight)
-        // A tuft's top is a row of round lobes, in units of its height.
-        this.uLobeRadius = uniform(0.3)
-        this.uLobeDrop = uniform(0.25)
+        // Its silhouette: a black-and-white alpha mask, see GrassTuftMask.js.
+        this.tuftMask = createTuftMaskTexture()
+        this.uMaskCutoff = uniform(0.5)
         // 0 = upright cards, 1 = facing the camera. Facing it, a tuft reads as
         // the same rounded puff from any pitch; upright, a camera looking
         // down sees slivers.
@@ -167,13 +170,15 @@ export default class Grass {
         // Tuft colour. The base shade is the floor's own uniform -- the same
         // object -- so tuft base and ground cannot drift apart.
         this.uBaseShade = this.floorUniforms?.uGrassGroundShade ?? uniform(0.86)
-        this.uTipLift = uniform(1.03)
+        this.uTipLift = uniform(1.0)
         // Only the bottom of a tuft shades toward the ground. A gradient over
         // the whole height turns every row of tufts into a dark-to-light
         // stripe.
         this.uShadeHeight = uniform(0.4)
-        this.uTuftVariation = uniform(0.03)
-        this.uAoAmount = uniform(0.35)
+        this.uTuftVariation = uniform(0.0)
+        // The share of ambient occlusion the lawn receives -- the FLOOR'S uniform,
+        // so ground and tufts are occluded alike and cannot drift apart.
+        this.uAoAmount = this.floorUniforms?.uGrassAo ?? uniform(0.35)
 
         // The player's feet press the tufts down.
         this.uCharacterPosition = uniform(new THREE.Vector3())
@@ -200,6 +205,7 @@ export default class Grass {
         const vColor = varyingProperty('vec3', 'vGrassColor')
         const vShape = varyingProperty('vec4', 'vGrassShape')   // aspect, seed, isStar, rotation
         const vGlow = varyingProperty('vec3', 'vGrassGlow')
+        const vRoot = varyingProperty('vec3', 'vGrassRoot')
 
         // ─── VERTEX ──────────────────────────────────────────────────────────
         const posNode = Fn(() => {
@@ -240,11 +246,11 @@ export default class Grass {
             const keep = step(far.mul(this.uThinAmount), r2.x)
             // Each tuft has its own threshold, so the lawn's border with the
             // dirt is ragged and made of whole tufts, not of shrunken ones.
-            const onGrass = step(this.uMinGrass.add(fract(r1.w.mul(5.37)).mul(0.35)), grassMask)
+            const onGrass = step(this.uMinGrass.add(fract(r1.w.mul(5.37)).mul(float(1).sub(this.uMinGrass))), grassMask)
                 .mul(step(-0.3, groundY))
             const visible = inDisc.mul(keep).mul(onGrass)
 
-            const isStar = step(float(1).sub(this.uStarDensity), r2.y).mul(step(0.55, grassMask))
+            const isStar = step(float(1).sub(this.uStarDensity), r2.y).mul(onGrass)
 
             // Feet press the tufts flat.
             const toChar = length(rootXZ.sub(this.uCharacterPosition.xz))
@@ -267,6 +273,7 @@ export default class Grass {
                 .add(this.uCamRight.mul(gx.mul(S)))
                 .add(this.uCamUp.mul(gy.sub(0.5).mul(S)))
             const pos = mix(tuftPos, starPos, isStar)
+            vRoot.assign(root.add(vec3(0, 0.04, 0)))
 
             // ── Colour, once per tuft ──
             // Breeze: crests of a slow travelling wave, warped by a low-
@@ -306,6 +313,16 @@ export default class Grass {
             const st = uv()
             const color = vec3(0).toVar()
 
+            // Silhouette from the mask. Sampled up here, in uniform control
+            // flow, because a mipmapped fetch needs derivatives (Firefox's
+            // WGSL enforces it). One of four variants, mirrored at random.
+            const pick = fract(vShape.y.mul(7.31))
+            const variant = floor(pick.mul(TUFT_VARIANTS))
+            const mirror = step(0.5, fract(pick.mul(TUFT_VARIANTS)))
+            const mu = mix(st.x, float(1).sub(st.x), mirror)
+            const mv = variant.add(float(0.01).add(st.y.mul(TUFT_BAND - 0.02))).div(TUFT_VARIANTS)
+            const coverage = texture(this.tuftMask, vec2(mu, mv)).r
+
             If(vShape.z.greaterThan(0.5), () => {
                 // Five-petal star-flower with a warm centre.
                 const p = st.mul(2).sub(1)
@@ -316,23 +333,10 @@ export default class Grass {
                 If(r.greaterThan(edge), () => { Discard() })
                 color.assign(mix(this.uStarCenter, vColor, smoothstep(0.16, 0.3, r)))
             }).Else(() => {
-                // A row of round lobes -- a little cloud of grass, the
-                // painted dabs of the reference. In units of the tuft's
-                // height, so the lobes stay round however wide it is; each
-                // lobe sits at its own height, and the row is rounded off
-                // toward the sides of the tuft.
-                const A = vShape.x
-                const rho = this.uLobeRadius
-                const P = rho.mul(1.6)
-                const u = st.x.sub(0.5).mul(A).div(P).add(vShape.y.mul(10))
-                const local = fract(u).sub(0.5).mul(P)
-                const h = fract(sin(floor(u).mul(12.9898).add(vShape.y.mul(78.233))).mul(43758.5453))
-                const lobeTop = float(1).sub(rho).sub(h.mul(this.uLobeDrop))
-                    .add(rho.mul(rho).sub(local.mul(local)).max(0).sqrt())
-                const c = st.x.mul(2).sub(1)
-                const top = lobeTop.mul(pow(float(1).sub(c.mul(c)).max(0), 0.3))
-                If(st.y.greaterThan(top), () => { Discard() })
-                // Base shaded to the ground's value, tip a touch lighter.
+                If(coverage.lessThan(this.uMaskCutoff), () => { Discard() })
+                // The tuft IS the ground's colour (base shade 1, no lift by
+                // default): it only shows where it overlaps a different tone
+                // or a shadow edge -- the painted look of the reference.
                 const shade = mix(this.uBaseShade, this.uTipLift, smoothstep(0.0, this.uShadeHeight, st.y))
                 color.assign(vColor.mul(shade))
             })
@@ -345,6 +349,12 @@ export default class Grass {
         this.material.colorNode = colorNode
         this.material.emissiveNode = vGlow
         applyDefaultLighting(this.material)
+        // The sun's shadow is looked up at the tuft's ROOT, not at each
+        // fragment: a 10 cm card sampled along its height pokes out of the
+        // shadow of a tree or of the character and reads as a lit tuft on
+        // shaded ground. At the root it is in exactly the shadow the ground
+        // under it is in.
+        this.material.receivedShadowPositionNode = vRoot
 
         // A share of the ambient occlusion, not all of it: thousands of small
         // cards read as dirt under full GTAO. Opaque, so the value lands as is.
@@ -446,8 +456,7 @@ export default class Grass {
         const tuft = folder.addFolder('Matas')
         tuft.add(this.uTuftWidth, 'value', 0.05, 0.8, 0.01).name('Ancho')
         tuft.add(this.uTuftHeight, 'value', 0.02, 0.5, 0.005).name('Alto')
-        tuft.add(this.uLobeRadius, 'value', 0.15, 0.8, 0.01).name('Radio de los lóbulos')
-        tuft.add(this.uLobeDrop, 'value', 0, 0.8, 0.01).name('Desnivel de los lóbulos')
+        tuft.add(this.uMaskCutoff, 'value', 0.05, 0.95, 0.01).name('Corte de la máscara')
         tuft.add(this.uLean, 'value', 0, 1, 0.01).name('Inclinación hacia cámara')
         tuft.add(this, 'pitchBoostMax', 0, 3, 0.05).name('Crecen al mirar desde arriba')
         tuft.add(this.uTipLift, 'value', 0.8, 1.4, 0.01).name('Punta más clara')

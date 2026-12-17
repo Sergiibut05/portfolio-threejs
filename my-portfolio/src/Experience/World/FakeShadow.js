@@ -47,6 +47,9 @@ const _pos = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
 const _scale = new THREE.Vector3()
 
+/** Height of the blob decals above the ground: just over the grass tufts. */
+const BLOB_LIFT = 0.14
+
 export default class FakeShadow {
     constructor(scene) {
         this.scene = scene
@@ -128,7 +131,10 @@ export default class FakeShadow {
             // hovering off the ground is worse than no shadow at all.
             const ground = groundYAt ? groundYAt(_pos.x, _pos.z) : null
             if (ground != null) placed++
-            matrix.makeTranslation(_pos.x, (ground ?? _pos.y) + 0.02, _pos.z)
+            // Above the lawn, not on the ground: the grass tufts are opaque and
+            // ~11 cm tall, so a blob at ground level was hidden behind them and
+            // the lawn under every tree stayed lit over darkened ground.
+            matrix.makeTranslation(_pos.x, (ground ?? _pos.y) + BLOB_LIFT, _pos.z)
             mesh.setMatrixAt(i, matrix)
         }
         this.treesPlacedOnGround = (this.treesPlacedOnGround || 0) + placed
@@ -141,7 +147,7 @@ export default class FakeShadow {
 
     updateCharacter(position, capsuleCenterY) {
         if (!this.characterMesh || !position) return
-        const groundY = position.y - capsuleCenterY + 0.02
+        const groundY = position.y - capsuleCenterY + BLOB_LIFT
         this.characterMesh.position.set(position.x, groundY, position.z)
     }
 
