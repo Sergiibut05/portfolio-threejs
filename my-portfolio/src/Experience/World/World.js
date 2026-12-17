@@ -25,6 +25,7 @@ import Fireflies from './Fireflies.js'
 import Fire from './Fire.js'
 import MusicNotes from './MusicNotes.js'
 import Footprints from './Footprints.js'
+import FootDust from './FootDust.js'
 import PatioScene from './PatioScene.js'
 import { jsonInstancesToObjects } from './scene/SceneUtils.js'
 import Trees from './Trees.js'
@@ -143,6 +144,8 @@ export default class World {
 
         // Footprints on dirt/sand (stamped by Character via stampFootprint)
         this.footprints = new Footprints()
+        // Dust puff at every step, any surface (spawned via spawnFootDust)
+        this.footDust = new FootDust()
 
         this.experience.loadSpy?.mark('    mundo: personaje + notas + huellas')
         // Grass — placed on grass regions from the ground mesh vertex colors
@@ -491,6 +494,18 @@ export default class World {
         this.footprints.stamp(x, y, z, yaw)
     }
 
+    /**
+     * Called by Character on the same stride as stampFootprint, but on EVERY
+     * surface: white puff on grass/paving, sand-coloured on dirt. Skipped
+     * indoors (wooden floor, and the room is a far-offset copy of the world).
+     * @param {number} intensity 0 = walking … 1 = running
+     */
+    spawnFootDust(x, y, z, yaw, intensity = 1) {
+        if (!this.footDust) return
+        if (this.houseInterior?.isInside) return
+        this.footDust.spawn(x, y, z, yaw, intensity, this.isDirtAt(x, z))
+    }
+
     getPitchBBox() {
         return this.patioScene?.pieces?.baseballPitch?.getBoundingBox?.() ?? null
     }
@@ -562,6 +577,9 @@ export default class World {
 
         if (this.footprints) {
             this.footprints.update()
+        }
+        if (this.footDust) {
+            this.footDust.update()
         }
 
         // Frisbee minigame (includes pre-physics forces)

@@ -1386,12 +1386,12 @@ export default class Character {
                     this.experience.audio?.playSfx?.(running ? 'run' : 'walk')
                     const yaw = this.container.rotation.y
                     const off = this.footSpacing * this._footSide
-                    this.experience.world?.stampFootprint?.(
-                        this.position.x + Math.cos(yaw) * off,
-                        this.groundY + 0.03,
-                        this.position.z - Math.sin(yaw) * off,
-                        yaw
-                    )
+                    const footX = this.position.x + Math.cos(yaw) * off
+                    const footZ = this.position.z - Math.sin(yaw) * off
+                    this.experience.world?.stampFootprint?.(footX, this.groundY + 0.03, footZ, yaw)
+                    // Dust puff on the same step, any surface: full size when
+                    // running, the smaller walking puff otherwise.
+                    this.experience.world?.spawnFootDust?.(footX, this.groundY, footZ, yaw, running ? 1 : 0)
                 }
             } else {
                 this._strideAcc = 0

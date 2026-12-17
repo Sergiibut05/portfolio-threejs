@@ -191,7 +191,11 @@ export default {
             pressTouch: 'toca el botón'
         },
 
-        hint: { touchTo: 'Toca para {verb}', move: 'WASD o flechas para moverte' },
+        hint: {
+            touchTo: 'Toca para {verb}', move: 'WASD o flechas para moverte',
+            cameraLook: 'Clic · mover la cámara con el ratón',
+            cameraCursor: 'Alt · mostrar cursor   Esc · soltar'
+        },
         frisbee: {
             title: 'Frisbee',
             chooseMode: 'Elige cómo quieres jugar',

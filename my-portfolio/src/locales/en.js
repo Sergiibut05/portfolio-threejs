@@ -351,7 +351,11 @@ export default {
             pressTouch: 'tap the button'
         },
 
-        hint: { touchTo: 'Tap to {verb}', move: 'WASD or arrow keys to move' },
+        hint: {
+            touchTo: 'Tap to {verb}', move: 'WASD or arrow keys to move',
+            cameraLook: 'Click · look around with the mouse',
+            cameraCursor: 'Alt · show cursor   Esc · release'
+        },
         frisbee: {
             title: 'Frisbee',
             chooseMode: 'Pick how you want to play',

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import Experience from './Experience.js'
+import { t as tr, onLocaleChange } from './Utils/gameText.js'
 
 // Camera far plane, in world units. There is no scene fog and nothing else
 // clips by distance, so this alone decides how far you can see.
@@ -183,21 +184,41 @@ export default class Camera {
         // on top, as it does the fixed offset.
         this.orbitEnabled = false
         this.orbitAutoFollow = false
-        // Below zero the lens drops under the look target and looks UP past the
-        // character at the sky, as in Petit Planet -- the only way to see the
-        // stars and the moon. The ground clamp keeps it above the grass.
-        this.orbitPitchMin = -10          // degrees above the horizontal
-        this.orbitPitchMax = 70
+        // Below zero the view tilts UP past the character at the sky, as in
+        // Petit Planet -- the only way to see the stars and the moon. The lens
+        // itself never goes below orbitMinHeight over the ground: past that
+        // it stays at hip height, the full distance back, and only the aim
+        // rises (see _orbitPlace). It used to keep dropping, and the arm's
+        // cast against the ground pulled it into the character.
+        this.orbitPitchMin = -15          // degrees above the horizontal
+        // Never straight down on him: 50 degrees still shows the ground around
+        // him and the horizon, like Petit Planet's highest framing.
+        this.orbitPitchMax = 50
         this.orbitPitchDefault = 17
+        this.orbitMinHeight = 0.45        // m, lowest the lens goes over the ground
+        // Share of the pitch below that floor that turns into looking up. Not
+        // all of it: the lens is long (35 degrees), and aiming up by the full
+        // amount lifts him out of the bottom of the frame. At 0.6 the sky
+        // fills the top third and he stays whole, feet to hair.
+        this.orbitLookUpGain = 0.6
         this.orbitDistLow = this.isMobile ? 4.0 : 3.4    // at orbitPitchMin
-        this.orbitDistHigh = this.isMobile ? 9.0 : 8.0   // at orbitPitchMax
+        this.orbitDistHigh = this.isMobile ? 5.4 : 4.6   // at orbitPitchMax (Petit Planet: he stays a fifth of the frame)
         this.orbitDistCurve = 1.0         // exponent on the pitch fraction
-        this.orbitFovLow = this.baseFov - 4
+        // Low down the lens WIDENS a little (it used to narrow): from hip
+        // height a 31-degree lens cannot hold him feet to hair and the sky.
+        this.orbitFovLow = this.baseFov + 4
         this.orbitFovHigh = this.baseFov + 8
-        this.orbitLookLow = 0.3           // look target above the capsule centre
+        // Low: aim at his waist, so the low lens frames him whole; the sky
+        // comes from the horizon sitting low, plus the look-up below.
+        this.orbitLookLow = -0.25         // look target above the capsule centre
         this.orbitLookHigh = -0.2
         this.orbitDamping = 0.07          // s, yaw/pitch smoothing time constant
         this.orbitMouseSens = 0.0045      // rad per CSS px
+        // Desktop: the mouse turns the camera without a button held. A click
+        // on the game captures the pointer (Pointer Lock); Alt shows the
+        // cursor while held, Esc releases it.
+        this.orbitMouseLook = true
+        this.orbitLockSens = 0.0028       // rad per raw mouse count while captured
         this.orbitTouchSens = 0.0075
         this.orbitPadYawRate = 2.8        // rad/s at full right-stick deflection
         this.orbitPadPitchRate = 1.6
@@ -409,9 +430,67 @@ export default class Camera {
         this._onOrbitContextMenu = (e) => { if (this.orbitEnabled) e.preventDefault() }
         canvas.addEventListener('contextmenu', this._onOrbitContextMenu)
 
+        // ── Mouse look (Pointer Lock) ──
+        //
+        // Captured, the cursor is gone and every mouse movement turns the
+        // camera, as in any third-person game on PC. The capture needs a user
+        // gesture, so it starts on a click on the game (or on the debug
+        // toggle that turns the orbit on); the browser releases it on Esc.
+        // Alt shows the cursor while held, to reach the HUD, and captures
+        // again on release where the browser allows it (otherwise: click).
+        const lockSupported = typeof canvas.requestPointerLock === 'function'
+        this._isLocked = () => document.pointerLockElement === canvas
+        this._requestLock = () => {
+            if (!lockSupported || !this.orbitMouseLook || !canOrbit() || this._isLocked()) return
+            if ((this.experience.input?.device || 'keyboard') === 'touch') return
+            try {
+                const r = canvas.requestPointerLock({ unadjustedMovement: true })
+                // Not every browser takes the option (or returns a promise).
+                r?.catch?.(() => { try { canvas.requestPointerLock()?.catch?.(() => {}) } catch { /* refused */ } })
+            } catch { /* refused: a click will try again */ }
+        }
+        this._exitLock = () => { if (this._isLocked()) document.exitPointerLock() }
+
+        this._onLockMove = (e) => {
+            if (!this._isLocked()) return
+            if (!canOrbit()) { this._exitLock(); return }
+            // Chrome now and then reports one huge jump on capture: drop it.
+            if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return
+            const s = this.orbitLockSens
+            this._orbitInput(-e.movementX * s, e.movementY * s)
+        }
+        this._onLockChange = () => {
+            const locked = this._isLocked()
+            o.dragging = false
+            this._updateCamHint()
+            // Nothing is hovered by a cursor nobody can see.
+            if (locked) this.experience.world?.raycaster?.clearHover?.()
+        }
+        this._onAltDown = (e) => {
+            if (e.key !== 'Alt') return
+            if (this.orbitActive()) e.preventDefault()   // no browser menu bar
+            this._altHeld = true
+            this._exitLock()
+        }
+        this._onAltUp = (e) => {
+            if (e.key !== 'Alt' || !this._altHeld) return
+            this._altHeld = false
+            if (this.orbitActive()) e.preventDefault()
+            this._requestLock()
+        }
+        document.addEventListener('mousemove', this._onLockMove)
+        document.addEventListener('pointerlockchange', this._onLockChange)
+        window.addEventListener('keydown', this._onAltDown)
+        window.addEventListener('keyup', this._onAltUp)
+
         this._onOrbitPointerDown = (e) => {
             if (e.pointerType !== 'mouse' || !canOrbit()) return
             if (e.button === 0 && this.experience.world?.raycaster?.hoveredObject) return
+            // A plain left click on the game captures the mouse for looking.
+            if (e.button === 0 && this.orbitMouseLook && lockSupported && !this._altHeld) {
+                if (!this._isLocked()) this._requestLock()
+                return
+            }
             drag = { id: e.pointerId, x: e.clientX, y: e.clientY,
                 sx: e.clientX, sy: e.clientY, active: e.button !== 0 }
         }
@@ -481,12 +560,63 @@ export default class Camera {
     }
 
     /**
+     * One quiet line at the bottom-left, while the orbit camera is on with a
+     * mouse: how to take the camera (click) or get the cursor back (Alt/Esc).
+     */
+    _updateCamHint() {
+        const want = this.orbitActive() && this.orbitMouseLook
+            && (this.experience.input?.device || 'keyboard') !== 'touch'
+            && typeof this.canvas?.requestPointerLock === 'function'
+        if (!want) {
+            this._camHint?.classList.remove('is-visible')
+            return
+        }
+        if (!this._camHint) {
+            this._camHint = document.createElement('div')
+            this._camHint.className = 'fz-camhint'
+            this._camHint.setAttribute('aria-hidden', 'true')
+            document.body.appendChild(this._camHint)
+            onLocaleChange(() => this._updateCamHint())
+        }
+        this._camHint.textContent = tr(this._isLocked?.() ? 'hint.cameraCursor' : 'hint.cameraLook')
+        this._camHint.classList.add('is-visible')
+    }
+
+    /**
+     * Where the lens goes and where it aims, for the orbit's pitch.
+     *
+     * Above the ground limit this is the plain sphere: lens at `pitch`, aim at
+     * the target. Below it -- looking up -- the lens would sink under
+     * orbitMinHeight, so it stays at that height, still the full distance
+     * back, and the difference goes into the AIM, raised just enough that the
+     * view looks up by the same angle. So the camera looks up at the sky past
+     * him from hip height, as in Petit Planet, instead of crawling along the
+     * ground into his legs.
+     *
+     * @returns {number} how far (m) the aim is raised above `target`
+     */
+    _orbitPlace(target, dist, dirOut) {
+        const o = this._orbit
+        let pitch = o.pitch
+        const character = this.experience.world?.character
+        if (character && dist > 1e-3) {
+            const floorY = character.groundY + this.orbitMinHeight
+            const sinMin = THREE.MathUtils.clamp((floorY - target.y) / dist, -1, 1)
+            pitch = Math.max(pitch, Math.asin(sinMin))
+        }
+        const cp = Math.cos(pitch)
+        dirOut.set(Math.sin(o.yaw) * cp, Math.sin(pitch), Math.cos(o.yaw) * cp)
+        const lift = Math.min((pitch - o.pitch) * this.orbitLookUpGain, THREE.MathUtils.degToRad(30))
+        return lift > 0 ? Math.tan(lift) * dist * cp : 0
+    }
+
+    /**
      * The pitch curves, for a pitch in radians: distance (before zoom and
      * collision), FOV and look-target height.
      */
     _orbitCurves(pitch, out) {
         // The curves run from 5 degrees up: below that (looking up at the
-        // sky) the lens stays at its closest, narrowest framing.
+        // sky) the lens stays at its closest framing.
         const min = THREE.MathUtils.degToRad(Math.max(this.orbitPitchMin, 5))
         const max = THREE.MathUtils.degToRad(this.orbitPitchMax)
         const t = THREE.MathUtils.clamp((pitch - min) / Math.max(1e-4, max - min), 0, 1)
@@ -665,8 +795,10 @@ export default class Camera {
         const a = this._alpha(follow)
         this.smoothLookAt.lerp(followTarget, a)
 
-        const dir = this._orbitDirection(this._orbitDir)
-        const arm = this._orbitArm(this.smoothLookAt, dir, curves.dist * this.zoom, dt)
+        const dist = curves.dist * this.zoom
+        const dir = this._orbitDir
+        const lift = this._orbitPlace(this.smoothLookAt, dist, dir)
+        const arm = this._orbitArm(this.smoothLookAt, dir, dist, dt)
         const desired = this._scratchPos.copy(this.smoothLookAt).addScaledVector(dir, arm)
         // Last line of defence under the feet; the arm's cast already stops
         // it at any ground between the target and the lens.
@@ -677,7 +809,11 @@ export default class Camera {
         const posAlpha = a + (1 - a) * o.blend * o.blend
         this.smoothPosition.lerp(desired, posAlpha)
         this.instance.position.copy(this.smoothPosition)
-        this.instance.lookAt(this.smoothLookAt)
+        // smoothLookAt stays the target on the character (the grass window
+        // and others follow it); only the lens aims above it when looking up.
+        this._orbitAim = (this._orbitAim || new THREE.Vector3()).copy(this.smoothLookAt)
+        this._orbitAim.y += lift
+        this.instance.lookAt(this._orbitAim)
 
         const targetFov = curves.fov + this.zoomFovOffset
         if (Math.abs(this.instance.fov - targetFov) > 0.02) {
@@ -699,7 +835,8 @@ export default class Camera {
         const curves = this._orbitCurves(o.pitch, this._curves || (this._curves = {}))
         this.smoothLookAt.copy(characterPosition)
         this.smoothLookAt.y += curves.look
-        const dir = this._orbitDirection(this._orbitDir)
+        const dir = this._orbitDir
+        this._orbitPlace(this.smoothLookAt, curves.dist * this.zoom, dir)
         const arm = this._orbitArm(this.smoothLookAt, dir, curves.dist * this.zoom, 0)
         this.smoothPosition.copy(this.smoothLookAt).addScaledVector(dir, arm)
         this.instance.fov = curves.fov + this.zoomFovOffset
@@ -719,11 +856,16 @@ export default class Camera {
             o.tPitch = o.pitch = THREE.MathUtils.degToRad(this.orbitPitchDefault)
             o.arm = null
             o.wasActive = false
+            // Called from a click (the debug toggle): the gesture the capture
+            // needs. Refused otherwise, and the next click on the game does it.
+            this._requestLock?.()
         } else {
             this._orbit.wasActive = false
             this._orbit.dragging = false
             this.canvas && (this.canvas.style.cursor = '')
+            this._exitLock?.()
         }
+        this._updateCamHint()
     }
 
     _alpha(f) {
@@ -826,6 +968,17 @@ export default class Camera {
             // Ease the zoom here rather than on input, so a wheel notch glides
             // in instead of stepping.
             this.zoom += (this.zoomTarget - this.zoom) * this._alpha(this.zoomLerp)
+
+            // The capture and its hint follow the orbit in and out (house,
+            // minigame shots, a modal): never a hidden cursor the orbit is
+            // not using.
+            const orbitLive = this.orbitActive()
+                && !document.querySelector('.fz-modal-overlay.is-open, .fz-proj.is-open')
+            if (orbitLive !== this._orbitLiveWas) {
+                this._orbitLiveWas = orbitLive
+                if (!orbitLive) this._exitLock?.()
+                this._updateCamHint()
+            }
 
             if (this.orbitActive()) {
                 this._updateOrbitFollow(characterPosition)
@@ -1238,8 +1391,8 @@ export default class Camera {
         orbit.add(this, 'orbitAutoFollow').name('Auto-seguir detrás')
         orbit.add(this, 'orbitAutoDelay', 0, 6, 0.1).name('Auto-seguir tras (s)')
         orbit.add(this, 'orbitAutoRate', 0.1, 4, 0.05).name('Auto-seguir velocidad')
-        orbit.add(this, 'orbitPitchMin', -30, 40, 1).name('Pitch mín (°)')
-        orbit.add(this, 'orbitPitchMax', 30, 85, 1).name('Pitch máx (°)')
+        orbit.add(this, 'orbitPitchMin', -45, 40, 1).name('Pitch mín (°)')
+        orbit.add(this, 'orbitPitchMax', 20, 85, 1).name('Pitch máx (°)')
         orbit.add(this, 'orbitDistLow', 1, 10, 0.05).name('Distancia a pitch mín')
         orbit.add(this, 'orbitDistHigh', 2, 16, 0.05).name('Distancia a pitch máx')
         orbit.add(this, 'orbitDistCurve', 0.3, 3, 0.05).name('Curva distancia (exp)')
@@ -1248,7 +1401,12 @@ export default class Camera {
         orbit.add(this, 'orbitLookLow', -1, 1.5, 0.01).name('Altura mirada pitch mín')
         orbit.add(this, 'orbitLookHigh', -1, 1.5, 0.01).name('Altura mirada pitch máx')
         orbit.add(this, 'orbitDamping', 0.0, 0.4, 0.005).name('Suavizado giro (s)')
-        orbit.add(this, 'orbitMouseSens', 0.001, 0.015, 0.0005).name('Sensib. ratón')
+        orbit.add(this, 'orbitMouseLook').name('Ratón sin clic (PC)')
+            .onChange((v) => { if (!v) this._exitLock?.(); this._updateCamHint() })
+        orbit.add(this, 'orbitLockSens', 0.0005, 0.01, 0.0001).name('Sensib. ratón capturado')
+        orbit.add(this, 'orbitMinHeight', 0.1, 1.5, 0.05).name('Altura mín. de la cámara (m)')
+        orbit.add(this, 'orbitLookUpGain', 0, 1, 0.05).name('Mirar arriba (ganancia)')
+        orbit.add(this, 'orbitMouseSens', 0.001, 0.015, 0.0005).name('Sensib. ratón (arrastre)')
         orbit.add(this, 'orbitTouchSens', 0.001, 0.02, 0.0005).name('Sensib. táctil')
         orbit.add(this, 'orbitPadYawRate', 0.5, 6, 0.1).name('Stick dcho. giro (rad/s)')
         orbit.add(this, 'orbitPadPitchRate', 0.5, 4, 0.1).name('Stick dcho. pitch (rad/s)')

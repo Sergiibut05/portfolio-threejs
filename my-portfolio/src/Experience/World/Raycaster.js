@@ -97,6 +97,9 @@ export default class Raycaster
         // Mouse move for hover detection
         this.canvas.addEventListener('mousemove', (event) =>
         {
+            // Captured by the orbit camera's mouse look: the cursor is hidden
+            // and stands still, so it points at nothing.
+            if(document.pointerLockElement) return
             this.onMouseMove(event)
         })
 
@@ -107,6 +110,7 @@ export default class Raycaster
         this.canvas.addEventListener('mousedown', (event) =>
         {
             if(performance.now() - (this._lastTouchAt || 0) < 700) return
+            if(document.pointerLockElement) return
             this.onClick(event)
         })
 
@@ -119,6 +123,18 @@ export default class Raycaster
                 this.onTouchStart(event)
             }
         })
+    }
+
+    /** Drop the hover (the orbit camera just captured the mouse). */
+    clearHover()
+    {
+        this.mouse.set(10, 10)   // off screen: the next raycast hits nothing
+        if(this.hoveredObject)
+        {
+            this.hoveredObject.onUnhover()
+            this.hoveredObject = null
+        }
+        document.body.style.cursor = ''
     }
 
     onMouseMove(event)
