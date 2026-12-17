@@ -252,7 +252,13 @@ export default class Environment {
             lampsOverride: 'auto',
             windowsOverride: 'auto',
             sunAzimuthDeg: 180,
-            moonAzimuthDeg: 180,
+            // The moon crosses the sky IN FRONT of the default camera (north,
+            // -Z) and low: at its highest, around midnight, it is about 22
+            // degrees up. At 180 and full height it sat ~66 degrees up behind
+            // the camera and could not be seen from any view the game allows.
+            // The night light and shadows come from it, so they moved too.
+            moonAzimuthDeg: 0,
+            moonArcHeight: 0.18,
             sunArcTilt: 0.45,
             // Turns of the star field per whole day. 0.15 is about 22 degrees
             // over the night: a wheel you notice only if you stop and watch.
@@ -959,7 +965,7 @@ export default class Environment {
 
         // --- Moon direction (independent azimuth) ---
         const moonAngle = (t - 0.75) * TWO_PI   // moon rises at t=0.75
-        const moonElev = Math.sin(moonAngle)
+        const moonElev = Math.sin(moonAngle) * this.params.moonArcHeight
         const moonHoriz = Math.cos(moonAngle)
         {
             let dx = moonHoriz * 0.8
@@ -1227,6 +1233,8 @@ export default class Environment {
         const moon = f.addFolder('Moon')
         moon.close()
         moon.add(this.params, 'moonAzimuthDeg', -180, 180, 1).name('Direction (azimuth °)')
+            .onChange(() => this._applyTimeOfDay(this.timeOfDay))
+        moon.add(this.params, 'moonArcHeight', 0.1, 1.5, 0.01).name('Altura del arco')
             .onChange(() => this._applyTimeOfDay(this.timeOfDay))
         moon.add(this.uMoonRadius, 'value', 0.01, 0.2, 0.005).name('Radio (rad)')
         moon.add(this.uMoonHaloIntensity, 'value', 0, 2, 0.01).name('Halo · intensidad')

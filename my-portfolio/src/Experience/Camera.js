@@ -183,7 +183,10 @@ export default class Camera {
         // on top, as it does the fixed offset.
         this.orbitEnabled = false
         this.orbitAutoFollow = false
-        this.orbitPitchMin = 5            // degrees above the horizontal
+        // Below zero the lens drops under the look target and looks UP past the
+        // character at the sky, as in Petit Planet -- the only way to see the
+        // stars and the moon. The ground clamp keeps it above the grass.
+        this.orbitPitchMin = -10          // degrees above the horizontal
         this.orbitPitchMax = 70
         this.orbitPitchDefault = 17
         this.orbitDistLow = this.isMobile ? 4.0 : 3.4    // at orbitPitchMin
@@ -482,7 +485,9 @@ export default class Camera {
      * collision), FOV and look-target height.
      */
     _orbitCurves(pitch, out) {
-        const min = THREE.MathUtils.degToRad(this.orbitPitchMin)
+        // The curves run from 5 degrees up: below that (looking up at the
+        // sky) the lens stays at its closest, narrowest framing.
+        const min = THREE.MathUtils.degToRad(Math.max(this.orbitPitchMin, 5))
         const max = THREE.MathUtils.degToRad(this.orbitPitchMax)
         const t = THREE.MathUtils.clamp((pitch - min) / Math.max(1e-4, max - min), 0, 1)
         out.dist = THREE.MathUtils.lerp(this.orbitDistLow, this.orbitDistHigh,
@@ -1233,7 +1238,7 @@ export default class Camera {
         orbit.add(this, 'orbitAutoFollow').name('Auto-seguir detrás')
         orbit.add(this, 'orbitAutoDelay', 0, 6, 0.1).name('Auto-seguir tras (s)')
         orbit.add(this, 'orbitAutoRate', 0.1, 4, 0.05).name('Auto-seguir velocidad')
-        orbit.add(this, 'orbitPitchMin', 0, 40, 1).name('Pitch mín (°)')
+        orbit.add(this, 'orbitPitchMin', -30, 40, 1).name('Pitch mín (°)')
         orbit.add(this, 'orbitPitchMax', 30, 85, 1).name('Pitch máx (°)')
         orbit.add(this, 'orbitDistLow', 1, 10, 0.05).name('Distancia a pitch mín')
         orbit.add(this, 'orbitDistHigh', 2, 16, 0.05).name('Distancia a pitch máx')
