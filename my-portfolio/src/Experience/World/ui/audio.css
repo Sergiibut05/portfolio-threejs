@@ -216,10 +216,13 @@
     cursor: pointer;
     transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
-.fz-icon-btn svg { width: 22px; height: 22px; }
+.fz-icon-btn svg { width: 25px; height: 25px; }
 .fz-icon-btn:hover { background: var(--fz-green-50); border-color: var(--fz-green-400); transform: translateY(-1px); }
 .fz-icon-btn:active { transform: translateY(0) scale(0.96); }
-.fz-icon-btn.is-on { background: var(--fz-green-400); border-color: var(--fz-green-500); color: #fff; }
+/* "On" is a pale mint plate and a green rim, not a solid green disc: the
+   icons are coloured stickers now (yellow speaker, mint arrows) and on solid
+   green the speaker all but vanished. */
+.fz-icon-btn.is-on { background: #e4f7ec; border-color: var(--fz-green-500); box-shadow: inset 0 0 0 1px var(--fz-green-400); }
 
 .fz-sfx-desc {
     font-family: var(--fz-font-body);

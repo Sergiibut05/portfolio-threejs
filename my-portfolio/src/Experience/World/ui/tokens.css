@@ -82,11 +82,11 @@
 
     --fz-fab-size: 44px;
     /* Slot step down the column under the gear. The gear is an illustrated
-       icon with its name under it now (~58px tall), so the slot is taller. */
-    --fz-fab-step: 70px;
+       icon with its name under it now (~50px tall), so the slot is taller. */
+    --fz-fab-step: 60px;
     /* The labelled icons of the top row (gear, map): width and step. */
-    --fz-hud-icon-w: 58px;
-    --fz-hud-icon-step: 62px;
+    --fz-hud-icon-w: 50px;
+    --fz-hud-icon-step: 54px;
     --fz-fab-top: max(18px, env(safe-area-inset-top, 0px));
     --fz-fab-right: max(18px, env(safe-area-inset-right, 0px));
 }
