@@ -358,7 +358,8 @@
 .fz-hud-leave {
     position: fixed;
     top: calc(var(--fz-fab-top) + var(--fz-fab-step));
-    right: var(--fz-fab-right);
+    /* Centred under the gear, which is wider than these round buttons. */
+    right: calc(var(--fz-fab-right) + (var(--fz-hud-icon-w) - var(--fz-fab-size)) / 2);
     z-index: 2500;
     width: var(--fz-fab-size);
     height: var(--fz-fab-size);
@@ -673,7 +674,8 @@
 .fz-hud-help {
     position: fixed;
     top: calc(var(--fz-fab-top) + 2 * var(--fz-fab-step));
-    right: var(--fz-fab-right);
+    /* Centred under the gear, which is wider than these round buttons. */
+    right: calc(var(--fz-fab-right) + (var(--fz-hud-icon-w) - var(--fz-fab-size)) / 2);
     z-index: 2500;
     width: var(--fz-fab-size);
     height: var(--fz-fab-size);
@@ -1665,3 +1667,115 @@
     transition: opacity 0.3s ease;
 }
 .fz-camhint.is-visible { opacity: 1; }
+
+/* ─── "Turn your phone" card (RotateHint.js) ─────────────────────────────
+   Phones only (body.is-phone), only in the world, only upright, and not once
+   dismissed. Pure CSS from there, so turning the phone takes it away at once. */
+.fz-rotate {
+    display: none;
+}
+
+@media (orientation: portrait) {
+    body.is-phone.is-in-world:not(.rotate-dismissed) .fz-rotate {
+        position: fixed;
+        inset: 0;
+        z-index: 3000;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: radial-gradient(ellipse at 50% 40%, rgba(40, 70, 90, 0.55), rgba(18, 30, 40, 0.78));
+        animation: fz-rotate-in 0.35s ease both;
+    }
+}
+
+@keyframes fz-rotate-in { from { opacity: 0; } to { opacity: 1; } }
+
+.fz-rotate-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: 300px;
+    text-align: center;
+    color: #ffffff;
+    font-family: var(--fz-font-body);
+}
+
+.fz-rotate-phone {
+    width: 96px;
+    height: 96px;
+    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.3));
+    animation: fz-rotate-turn 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.fz-rotate-arrow {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 96px;
+    height: 96px;
+    margin-left: -24px;
+    opacity: 0.9;
+}
+
+/* Upright, a beat, a quarter turn to landscape, a beat, back. */
+@keyframes fz-rotate-turn {
+    0%, 20% { transform: rotate(0deg); }
+    45%, 75% { transform: rotate(-90deg); }
+    100% { transform: rotate(0deg); }
+}
+
+.fz-rotate-title {
+    margin: 10px 0 0;
+    font-family: var(--fz-font-title);
+    font-size: 22px;
+    font-weight: 800;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.fz-rotate-body {
+    margin: 0 0 12px;
+    font-size: 15px;
+    opacity: 0.92;
+}
+
+.fz-rotate-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.fz-rotate-turn,
+.fz-rotate-stay {
+    appearance: none;
+    border: 0;
+    cursor: pointer;
+    font-family: var(--fz-font-title);
+    font-weight: 700;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.fz-rotate-turn {
+    padding: 12px 22px;
+    border-radius: var(--fz-radius-pill);
+    font-size: 16px;
+    color: #ffffff;
+    background: linear-gradient(178deg, #6fd3a2 0%, #4fb37e 55%, #3d9868 100%);
+    border: 2px solid rgba(255, 255, 255, 0.75);
+    box-shadow: 0 4px 0 rgba(38, 114, 78, 0.55), 0 10px 20px rgba(0, 0, 0, 0.25);
+}
+
+.fz-rotate-stay {
+    padding: 8px 14px;
+    background: none;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.85);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fz-rotate-phone { animation: none; transform: rotate(-90deg); }
+}

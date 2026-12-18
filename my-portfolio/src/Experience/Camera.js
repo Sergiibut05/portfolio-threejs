@@ -205,23 +205,32 @@ export default class Camera {
         // lens, not the character's feet, so a slope behind him lifts it).
         // Approached softly: orbitFloorSoftness rounds the corner where the
         // floor takes over, so the descent eases into it instead of stopping.
-        this.orbitMinHeight = 0.3
+        this.orbitMinHeight = this.isMobile ? 0.28 : 0.3
         this.orbitFloorSoftness = 0.12
         // Share of the pitch the floor eats that turns into looking up. Low,
         // because the lens is already right by him: any more and his feet
         // leave the bottom of the frame.
-        this.orbitLookUpGain = 0.15
-        this.orbitDistLow = 1.68                          // at orbitPitchMin: ~75 % of the height
-        this.orbitDistMid = this.isMobile ? 4.0 : 3.4     // at orbitPitchMid
-        this.orbitDistHigh = this.isMobile ? 6.2 : 5.3    // at orbitPitchMax (Petit Planet: well back, a sixth of the frame)
+        this.orbitLookUpGain = this.isMobile ? 0.5 : 0.15
+        // Phones are played in LANDSCAPE (portrait gets a "turn your phone"
+        // card, see ui/RotateHint.js), so their numbers are measured off
+        // Petit Planet's own landscape phone shots: from the grass he fills
+        // ~62 % of the height with the sky over him and his feet near the
+        // bottom edge; from the top ~20 %. The desktop low shot is closer
+        // (~75 %), as asked on PC.
+        this.orbitDistLow = this.isMobile ? 2.0 : 1.68    // at orbitPitchMin
+        this.orbitDistMid = this.isMobile ? 3.6 : 3.4     // at orbitPitchMid
+        this.orbitDistHigh = this.isMobile ? 4.4 : 5.3    // at orbitPitchMax
+        // Held upright anyway, a phone is barely half as wide as it is tall:
+        // back off so he is not cropped at the sides.
+        this.orbitPortraitScale = 1.3
         this.orbitDistCurve = 1.0         // exponent on the pitch fraction (mid -> high)
         // Low down the lens widens: from the grass, close up, a long lens
         // cannot hold him whole and the sky too.
-        this.orbitFovLow = 42
+        this.orbitFovLow = this.isMobile ? 43 : 42
         this.orbitFovMid = this.baseFov + 4
         this.orbitFovHigh = this.baseFov + 8
         // Look target above the capsule centre (which is 0.82 m up).
-        this.orbitLookLow = -0.36
+        this.orbitLookLow = this.isMobile ? -0.27 : -0.36
         this.orbitLookMid = -0.25
         this.orbitLookHigh = -0.2
         this.orbitDamping = 0.07          // s, yaw/pitch smoothing time constant
@@ -455,6 +464,10 @@ export default class Camera {
         this._requestLock = () => {
             if (!lockSupported || !this.orbitMouseLook || !canOrbit() || this._isLocked()) return
             if ((this.experience.input?.device || 'keyboard') === 'touch') return
+            // A phone never captures: it has no cursor to hide, and a stray
+            // mouse-type pointer event (some browsers send those for taps)
+            // must not lock it.
+            if (this.experience.mobileControls?.isActive?.()) return
             try {
                 const r = canvas.requestPointerLock({ unadjustedMovement: true })
                 // Not every browser takes the option (or returns a promise).
@@ -588,6 +601,7 @@ export default class Camera {
     _updateCamHint() {
         const want = this.orbitActive() && this.orbitMouseLook
             && (this.experience.input?.device || 'keyboard') !== 'touch'
+            && !this.experience.mobileControls?.isActive?.()
             && typeof this.canvas?.requestPointerLock === 'function'
         if (!want) {
             this._camHint?.classList.remove('is-visible')
@@ -682,6 +696,7 @@ export default class Camera {
             out.fov = lerp(this.orbitFovMid, this.orbitFovLow, u)
             out.look = lerp(this.orbitLookMid, this.orbitLookLow, u)
         }
+        if (this.sizes.width < this.sizes.height) out.dist *= this.orbitPortraitScale
         return out
     }
 
@@ -1493,6 +1508,7 @@ export default class Camera {
         orbit.add(this, 'orbitLockSens', 0.0005, 0.01, 0.0001).name('Sensib. ratón capturado')
         orbit.add(this, 'orbitMinHeight', 0.05, 1.5, 0.01).name('Altura mín. de la cámara (m)')
         orbit.add(this, 'orbitFloorSoftness', 0, 0.5, 0.01).name('Suavizado del suelo (m)')
+        orbit.add(this, 'orbitPortraitScale', 1, 2, 0.05).name('Distancia extra en vertical (×)')
         orbit.add(this, 'orbitLookUpGain', 0, 1, 0.05).name('Mirar arriba (ganancia)')
         orbit.add(this, 'orbitMouseSens', 0.001, 0.015, 0.0005).name('Sensib. ratón (arrastre)')
         orbit.add(this, 'orbitTouchSens', 0.001, 0.02, 0.0005).name('Sensib. táctil')

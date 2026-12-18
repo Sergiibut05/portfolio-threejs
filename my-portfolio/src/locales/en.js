@@ -356,6 +356,12 @@ export default {
             cameraLook: 'Click · look around with the mouse',
             cameraCursor: 'Alt · show cursor   Esc · release'
         },
+        rotate: {
+            title: 'Turn your phone',
+            body: 'The island is played in landscape.',
+            turn: 'Switch to landscape',
+            stay: 'Stay in portrait'
+        },
         frisbee: {
             title: 'Frisbee',
             chooseMode: 'Pick how you want to play',

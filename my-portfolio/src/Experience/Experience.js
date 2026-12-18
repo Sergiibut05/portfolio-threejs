@@ -12,6 +12,7 @@ import GamepadControls from './Utils/GamepadControls.js'
 import InputDevice from './Utils/InputDevice.js'
 import AudioManager from './Utils/AudioManager.js'
 import SettingsModal from './World/ui/SettingsModal.js'
+import HudIcons from './World/ui/HudIcons.js'
 import WorldMap from './World/ui/WorldMap.js'
 import sources from './sources.js'
 import i18n from './Utils/i18n.js'
@@ -79,6 +80,7 @@ export default class Experience {
         this.gamepad = new GamepadControls()
         this.audio = new AudioManager(this)
         this.settingsUi = new SettingsModal(this)
+        this.hudIcons = new HudIcons()
         // Only binds a key here; the panel and its picture are built the first
         // time it is opened, so it costs nothing on the loading path.
         this.worldMap = new WorldMap(this)

@@ -1,27 +1,18 @@
 import nipplejs from 'nipplejs'
 import { t } from './gameText.js'
+import RotateHint from '../World/ui/RotateHint.js'
 
-// Shared button look. Only the geometry lives here now -- the MATERIAL is in
-// style.css under .mc-btn, so these thumb buttons are made of exactly the same
-// thing as every other round button in the game instead of being a second,
-// slightly different answer to the same question. The blur is gone with it:
-// it sat over a moving 3D scene and re-blurred every frame, on a phone, behind
-// a surface that is opaque enough for it never to have shown.
-const BTN_BASE_CSS = `
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
-`
+// Sizes and positions live in style.css (#mobile-controls): the layout is
+// Petit Planet's landscape one -- stick bottom-left, a big action button in
+// the bottom-right corner and the run button tucked in to its lower left --
+// and it has to read the notch's safe-area insets, which only CSS can.
 
+// A runner, drawn in round strokes so it reads at thumb size.
 const ICON_RUN = `
-<svg viewBox="0 0 24 24" fill="none" width="28" height="28" aria-hidden="true">
-  <path d="M4 8h9M3 12h11M5 16h7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M15 7l4.5 5-4.5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<svg viewBox="0 0 24 24" fill="none" width="30" height="30" aria-hidden="true">
+  <circle cx="14.6" cy="4.4" r="2.3" fill="currentColor"/>
+  <path d="M13.2 8.6 11 14.2l-3 2.6H5.2M11 14.2l3.2 2.2.2 4.4M12.8 9.6 9.2 10.6 7.4 13.2M12.8 9.6l2.8 2.6 3 .2"
+    stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`
 
 const ICON_DISC = `
@@ -83,43 +74,20 @@ export default class MobileControls
 
     createUI()
     {
-        // Create main container for mobile controls
+        // A phone: the layout and the "turn your phone" card key off this.
+        document.body.classList.add('is-phone')
+        this.rotateHint = new RotateHint()
+
         this.container = document.createElement('div')
         this.container.id = 'mobile-controls'
-        this.container.style.cssText = `
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            width: 100%;
-            height: 200px;
-            z-index: 1000;
-            pointer-events: none;
-        `
 
         // Joystick area (left side)
         this.joystickArea = document.createElement('div')
         this.joystickArea.id = 'joystick-area'
-        this.joystickArea.style.cssText = `
-            position: absolute;
-            left: 20px;
-            bottom: 60px;
-            width: 150px;
-            height: 150px;
-            pointer-events: auto;
-        `
 
         // Action buttons area (right side)
         this.buttonsArea = document.createElement('div')
         this.buttonsArea.id = 'buttons-area'
-        this.buttonsArea.style.cssText = `
-            position: absolute;
-            right: 20px;
-            bottom: 60px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            pointer-events: auto;
-        `
 
         this.container.appendChild(this.joystickArea)
         this.container.appendChild(this.buttonsArea)
@@ -266,7 +234,6 @@ export default class MobileControls
         this.button1.className = 'mc-btn mc-btn--ghost'
         this.button1.setAttribute('aria-label', 'Correr')
         this.button1.innerHTML = ICON_RUN
-        this.button1.style.cssText = BTN_BASE_CSS
 
         // Primary action button (filled green). Context-aware icon: a generic
         // "interact" in the world, the frisbee disc inside the minigame.
@@ -275,7 +242,6 @@ export default class MobileControls
         this.button2.className = 'mc-btn mc-btn--primary'
         this.button2.setAttribute('aria-label', t('common.action'))
         this.button2.innerHTML = ICON_INTERACT
-        this.button2.style.cssText = BTN_BASE_CSS
 
         // A CLASS, not inline styles. The pressed look is part of the
         // button's material and belongs next to the rest of it -- and an
@@ -330,10 +296,8 @@ export default class MobileControls
     setSprintVisible(visible)
     {
         if (this.button1) this.button1.style.display = visible ? '' : 'none'
-        // With the sprint hidden (minigame) only the throw button remains — raise
-        // it to the midpoint of where the two world buttons sit (64px buttons +
-        // 10px gap → the midpoint is 37px above the lone button's spot).
-        if (this.button2) this.button2.style.marginBottom = visible ? '' : '37px'
+        // With the sprint hidden (minigame) the action button stays in its
+        // corner: it is the big one, and where the thumb already rests.
     }
 
     // Check if controls are active (mobile mode)
@@ -396,5 +360,7 @@ export default class MobileControls
         {
             document.body.removeChild(this.container)
         }
+        this.rotateHint?.destroy()
+        document.body.classList.remove('is-phone')
     }
 }

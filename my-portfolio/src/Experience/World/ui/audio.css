@@ -18,7 +18,8 @@
        the top where a "now playing" belongs. Nothing to clear vertically, at
        any slot, ever. */
     top: var(--fz-fab-top);
-    right: calc(var(--fz-fab-right) + var(--fz-fab-size) + 12px);
+    /* Left of the whole top row now (gear AND map side by side). */
+    right: calc(var(--fz-fab-right) + var(--fz-hud-icon-step) + var(--fz-hud-icon-w) + 8px);
     z-index: 2650;
     display: flex;
     align-items: center;
@@ -27,7 +28,7 @@
     /* Whatever is left once the button column and its gap are taken out,
        plus a margin on the far side. 80vw did not know about the column and
        on a narrow phone left the panel 4px from the opposite edge. */
-    max-width: min(320px, calc(100vw - var(--fz-fab-right) - var(--fz-fab-size) - 12px - 16px));
+    max-width: min(320px, calc(100vw - var(--fz-fab-right) - var(--fz-hud-icon-step) - var(--fz-hud-icon-w) - 8px - 16px));
     background: linear-gradient(168deg, #ffffff 0%, var(--fz-green-50) 100%);
     border: 2px solid var(--fz-green-200);
     border-radius: var(--fz-radius-sm);

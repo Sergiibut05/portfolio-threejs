@@ -196,6 +196,12 @@ export default {
             cameraLook: 'Clic · mover la cámara con el ratón',
             cameraCursor: 'Alt · mostrar cursor   Esc · soltar'
         },
+        rotate: {
+            title: 'Gira el móvil',
+            body: 'La isla se juega en horizontal.',
+            turn: 'Girar a horizontal',
+            stay: 'Seguir en vertical'
+        },
         frisbee: {
             title: 'Frisbee',
             chooseMode: 'Elige cómo quieres jugar',
