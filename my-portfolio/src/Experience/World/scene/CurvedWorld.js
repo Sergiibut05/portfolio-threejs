@@ -43,6 +43,8 @@ export const curveOrigin = uniform(new THREE.Vector2()) // xz of the player
 const settings = {
     enabled: true,
     radius: 60,     // metres; the island is ~50 m across. PP-like: ~40-80
+    horizonCulling: true,
+    hidden: 0,      // objects skipped behind the horizon in the last frame (read-only)
 }
 
 let worldScene = null
@@ -124,23 +126,167 @@ export function installCurvedWorld() {
             _sphere.copy(g.boundingSphere)
         }
         _sphere.applyMatrix4(object.matrixWorld)
-        return this.intersectsSphere(bendSphere(_sphere))
+        if (!this.intersectsSphere(bendSphere(_sphere))) return false
+        return !behindHorizon(this, _sphere)
     }
     F.intersectsSprite = function (sprite) {
         if (curveK.value === 0) return baseSprite.call(this, sprite)
         _sphere.center.set(0, 0, 0)
         _sphere.radius = 0.7071067811865476 + _spriteCenter.distanceTo(sprite.center)
         _sphere.applyMatrix4(sprite.matrixWorld)
-        return this.intersectsSphere(bendSphere(_sphere))
+        if (!this.intersectsSphere(bendSphere(_sphere))) return false
+        return !behindHorizon(this, _sphere)
     }
 
     // k per scene. The shadow map renders the same scene from inside the main
     // render, so it gets the same k; every other scene (or renderer) is flat.
+    //
+    // Horizon culling only for the island seen through a perspective camera:
+    // not for shadow maps (an object behind the horizon can still throw its
+    // shadow onto ground you see) and not for any other scene. The state is
+    // saved and restored because the shadow maps render from INSIDE the main
+    // render. Culling runs at the start of render(), before those nested ones.
     const baseRender = THREE.Renderer.prototype.render
     THREE.Renderer.prototype.render = function (scene, camera) {
-        if (scene && scene.isScene) curveK.value = scene === worldScene ? target() : 0
-        return baseRender.call(this, scene, camera)
+        if (!scene || !scene.isScene) return baseRender.call(this, scene, camera)
+        const prevK = curveK.value
+        const prevCam = _horizonOn
+        curveK.value = scene === worldScene ? target() : 0
+        _horizonOn = curveK.value !== 0 && settings.horizonCulling && _ground !== null &&
+            camera.isPerspectiveCamera === true
+        if (scene === worldScene && camera.isPerspectiveCamera) settings.hidden = 0
+        if (_horizonOn) _camPos.setFromMatrixPosition(camera.matrixWorld)
+        try {
+            return baseRender.call(this, scene, camera)
+        } finally {
+            curveK.value = prevK
+            _horizonOn = prevCam
+        }
     }
+}
+
+// ── Horizon culling ─────────────────────────────────────────────────────────
+//
+// On a planet, what is past the horizon cannot be seen, so it need not be
+// drawn: one draw call less per object, vertex work included. An object is
+// skipped when the bent ground stands between the camera and EVERY one of
+// three points on top of its (bent) bounding sphere: the one nearest the
+// camera and the two at its sides.
+//
+// The ground is a coarse height grid built once from the terrain meshes,
+// keeping the LOWEST height that touches each 2 m cell. Everything about it
+// errs towards drawing: a cell's minimum is at or below the real surface, a
+// cell with no terrain (sea, the house interior, outside the island) never
+// blocks, a ridge the samples miss just means the object is drawn, and the
+// sight line has to pass a margin below the ground. Instanced meshes (grass,
+// trees, foliage) have whole-island bounds, so this never hides them.
+
+const CELL = 2
+const MARGIN = 0.1
+const SAMPLES = 16
+let _ground = null          // { minX, minZ, nx, nz, h: Float32Array }
+let _horizonOn = false
+const _camPos = new THREE.Vector3()
+
+function groundMin(x, z) {
+    const g = _ground
+    const i = Math.floor((x - g.minX) / CELL)
+    const j = Math.floor((z - g.minZ) / CELL)
+    if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) return -Infinity
+    return g.h[j * g.nx + i]
+}
+
+function sightBlocked(tx, ty, tz) {
+    const C = _camPos
+    const dx = tx - C.x, dy = ty - C.y, dz = tz - C.z
+    const len = Math.hypot(dx, dz)
+    if (len < 4) return false
+    const sMax = 1 - 1 / len  // the last metre before the target is its own
+    const k = curveK.value, ox = curveOrigin.value.x, oz = curveOrigin.value.y
+    for (let j = 1; j < SAMPLES; j++) {
+        const s = (sMax * j) / SAMPLES
+        const x = C.x + dx * s, z = C.z + dz * s
+        const g = groundMin(x, z)
+        if (g === -Infinity) continue
+        const ex = x - ox, ez = z - oz
+        if (g - k * (ex * ex + ez * ez) - (C.y + dy * s) > MARGIN) return true
+    }
+    return false
+}
+
+function behindHorizon(frustum, sphere) {
+    if (!_horizonOn) return false
+    const c = sphere.center, r = sphere.radius
+    const dx = c.x - _camPos.x, dz = c.z - _camPos.z
+    const d = Math.hypot(dx, dz)
+    if (d < r + 6) return false
+    const ux = dx / d, uz = dz / d
+    const top = c.y + r
+    const hidden =
+        sightBlocked(c.x - ux * r, top, c.z - uz * r) &&
+        sightBlocked(c.x - uz * r, top, c.z + ux * r) &&
+        sightBlocked(c.x + uz * r, top, c.z - ux * r)
+    if (hidden) settings.hidden++
+    return hidden
+}
+
+const _v = new THREE.Vector3()
+
+const _groundMeshes = []
+
+/**
+ * Adds terrain meshes (floor, water) to the ground grid and rebuilds it, in
+ * world space, unbent. A one-off of a few milliseconds per call.
+ */
+export function addHorizonGround(meshes) {
+    for (const m of meshes) {
+        if (m && m.geometry?.attributes.position && !_groundMeshes.includes(m)) _groundMeshes.push(m)
+    }
+    if (_groundMeshes.length) buildGround(_groundMeshes)
+}
+
+function buildGround(meshes) {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity
+    const world = meshes.map((m) => {
+        m.updateWorldMatrix(true, false)
+        const pos = m.geometry.attributes.position
+        const out = new Float32Array(pos.count * 3)
+        for (let i = 0; i < pos.count; i++) {
+            _v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)
+            out[i * 3] = _v.x; out[i * 3 + 1] = _v.y; out[i * 3 + 2] = _v.z
+            if (_v.x < minX) minX = _v.x
+            if (_v.x > maxX) maxX = _v.x
+            if (_v.z < minZ) minZ = _v.z
+            if (_v.z > maxZ) maxZ = _v.z
+        }
+        return { out, index: m.geometry.index ? m.geometry.index.array : null, count: pos.count }
+    })
+    const nx = Math.max(1, Math.ceil((maxX - minX) / CELL))
+    const nz = Math.max(1, Math.ceil((maxZ - minZ) / CELL))
+    const h = new Float32Array(nx * nz).fill(Infinity)
+    const cellOf = (v, min, n) => Math.min(n - 1, Math.max(0, Math.floor((v - min) / CELL)))
+    for (const { out, index, count } of world) {
+        const tris = index ? index.length / 3 : count / 3
+        for (let t = 0; t < tris; t++) {
+            const a = index ? index[t * 3] : t * 3
+            const b = index ? index[t * 3 + 1] : t * 3 + 1
+            const c = index ? index[t * 3 + 2] : t * 3 + 2
+            const ax = out[a * 3], az = out[a * 3 + 2]
+            const bx = out[b * 3], bz = out[b * 3 + 2]
+            const cx = out[c * 3], cz = out[c * 3 + 2]
+            const y = Math.min(out[a * 3 + 1], out[b * 3 + 1], out[c * 3 + 1])
+            const i0 = cellOf(Math.min(ax, bx, cx), minX, nx), i1 = cellOf(Math.max(ax, bx, cx), minX, nx)
+            const j0 = cellOf(Math.min(az, bz, cz), minZ, nz), j1 = cellOf(Math.max(az, bz, cz), minZ, nz)
+            for (let j = j0; j <= j1; j++) {
+                for (let i = i0; i <= i1; i++) {
+                    const k = j * nx + i
+                    if (y < h[k]) h[k] = y
+                }
+            }
+        }
+    }
+    for (let k = 0; k < h.length; k++) if (h[k] === Infinity) h[k] = -Infinity
+    _ground = { minX, minZ, nx, nz, h }
 }
 
 /** The scene that bends (the island). */
@@ -222,6 +368,8 @@ export function curvedWorldDebug(gui) {
     const f = gui.addFolder('Planeta (curvatura)')
     f.add(settings, 'enabled').name('Curvatura')
     f.add(settings, 'radius', 10, 300, 1).name('Radio del planeta (m)')
+    f.add(settings, 'horizonCulling').name('Ocultar tras el horizonte')
+    f.add(settings, 'hidden').name('Ocultos (último frame)').listen().disable()
     return f
 }
 

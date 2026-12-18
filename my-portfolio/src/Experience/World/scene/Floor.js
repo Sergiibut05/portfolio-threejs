@@ -28,6 +28,7 @@ import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
 import { applyDefaultLighting, lawnLighting } from './DefaultLighting.js'
 import { AO_MASK } from '../aoMask.js'
+import { addHorizonGround } from './CurvedWorld.js'
 
 const _vA = new THREE.Vector3()
 const _vB = new THREE.Vector3()
@@ -169,6 +170,8 @@ export default class Floor {
             this._applyGrassFloorMaterial(mesh, name)
             this.grassMeshes.push(mesh)
         }
+        // The terrain is what hides things behind the planet's horizon.
+        addHorizonGround(this.grassMeshes)
 
         // Optional: floor.glb has never shipped these (the terrain is all
         // grass-floor meshes whose mask paints the dirt). Kept so a future

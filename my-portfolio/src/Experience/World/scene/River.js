@@ -10,6 +10,7 @@ import Experience from '../../Experience.js'
 import { createStylizedWaterNode, createStylizedWaterDefaults } from '../TSL/StylizedWaterShader.js'
 import { dayNightTint } from '../DayNight.js'
 import { withAOMask } from '../aoMask.js'
+import { addHorizonGround } from './CurvedWorld.js'
 
 // Lift of the whole water plane: separates it from near-coplanar ground
 // (less z-precision stress at the seam) and reads better against the banks.
@@ -35,6 +36,8 @@ export default class River {
         if (options.uTime) this.uniforms.uTime = options.uTime
 
         this._applyWater(this.root.getObjectByName('agua'))
+        // Water is ground for the horizon test too (lower than the bank).
+        addHorizonGround([this.root.getObjectByName('agua')])
 
         this.scene.add(this.root)
 
