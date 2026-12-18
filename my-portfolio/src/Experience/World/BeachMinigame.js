@@ -4,7 +4,7 @@ import { t, onLocaleChange } from '../Utils/gameText.js'
 import WindLines from './WindLines.js'
 import CourtBounds from './CourtBounds.js'
 import BeachBallVariants from './BeachBallVariants.js'
-import { iconExit, iconHelp } from './ui/icons.js'
+import { artExit, artHelp } from './ui/icons.js'
 import './ui/beach.css'
 
 /**
@@ -239,9 +239,9 @@ export default class BeachMinigame {
         // player. Same button and placement as the frisbee HUD.
         this.exitBtn = document.createElement('button')
         this.exitBtn.type = 'button'
-        this.exitBtn.className = 'fz-hud-leave'
+        this.exitBtn.className = 'fz-hud-leave hud-icon'
         this.exitBtn.setAttribute('aria-label', t('common.leaveGame'))
-        this.exitBtn.innerHTML = `<span class="fz-hud-leave-icon">${iconExit}</span>`
+        this.exitBtn.innerHTML = `<span class="fz-hud-leave-icon">${artExit}</span><span class="hud-icon-label">${t('hud.leave')}</span>`
         this.exitBtn.addEventListener('click', () => this.onExitClick?.())
         document.body.appendChild(this.exitBtn)
 
@@ -249,9 +249,9 @@ export default class BeachMinigame {
         // two activities are learned once. BeachSession fills in the handler.
         this.helpBtn = document.createElement('button')
         this.helpBtn.type = 'button'
-        this.helpBtn.className = 'fz-hud-help'
+        this.helpBtn.className = 'fz-hud-help hud-icon'
         this.helpBtn.setAttribute('aria-label', t('common.howToPlay'))
-        this.helpBtn.innerHTML = `<span class="fz-hud-help-icon">${iconHelp}</span>`
+        this.helpBtn.innerHTML = `<span class="fz-hud-help-icon">${artHelp}</span><span class="hud-icon-label">${t('hud.help')}</span>`
         // The two HUD words are written once here, so a language switch mid
         // rally would leave them behind. Same subscribe-and-relabel the Hud and
         // the hints use.
@@ -261,6 +261,10 @@ export default class BeachMinigame {
             if (touches) touches.textContent = t('beach.hudTouches')
             if (wind) wind.textContent = t('beach.wind')
             this.exitBtn?.setAttribute('aria-label', t('common.leaveGame'))
+            const leave = this.exitBtn?.querySelector('.hud-icon-label')
+            if (leave) leave.textContent = t('hud.leave')
+            const help = this.helpBtn?.querySelector('.hud-icon-label')
+            if (help) help.textContent = t('hud.help')
         }
         this._unsubLocale = onLocaleChange(this._relabelHud)
 

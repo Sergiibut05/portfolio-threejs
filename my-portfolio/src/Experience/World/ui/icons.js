@@ -265,3 +265,47 @@ export const iconHeart = `
 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
   <path d="M12 20.5S4 15.4 4 9.9C4 7.2 6.1 5 8.7 5c1.5 0 2.8.8 3.3 1.9C12.5 5.8 13.8 5 15.3 5 17.9 5 20 7.2 20 9.9c0 5.5-8 10.6-8 10.6Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
 </svg>`
+
+// ─── Illustrated HUD art (Petit Planet's sticker style) ───────────────────
+// Same family as the settings gear and map in index.html (.hud-icon): soft
+// gradients, an outline in a darker shade of their own colour, a white gloss
+// stroke. Used by the minigame exit and help buttons, labelled underneath.
+// Gradient ids are prefixed per icon: two buttons on screen at once must not
+// share one.
+
+// An open wooden door with a coral arrow stepping out of it.
+export const artExit = `
+<svg class="hud-icon-art" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="hud-exit-wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffc98a"/><stop offset="1" stop-color="#d98242"/>
+    </linearGradient>
+    <linearGradient id="hud-exit-arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffa594"/><stop offset="1" stop-color="#e5484a"/>
+    </linearGradient>
+  </defs>
+  <rect x="7" y="6" width="22" height="36" rx="2.5" fill="#6b4a7a" stroke="#4a2f57" stroke-width="2.4"/>
+  <path d="M7.5 6.5 19 10.5v34L7.5 41.5Z" fill="url(#hud-exit-wood)" stroke="#8a4f22" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M10.5 12.5v9" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="15.6" cy="27" r="1.9" fill="#ffe27a" stroke="#8a4f22" stroke-width="1.4"/>
+  <path d="M23 19.5h9v-5.5l11 10-11 10v-5.5h-9Z" fill="url(#hud-exit-arrow)" stroke="#a52f38" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M25.5 22h6" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+</svg>`
+
+// A round mint speech bubble with a question mark.
+export const artHelp = `
+<svg class="hud-icon-art" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="hud-help-fill" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#d4f7e6"/><stop offset="0.55" stop-color="#8fdcb6"/><stop offset="1" stop-color="#5cbf8d"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 5c10.5 0 19 7.6 19 17s-8.5 17-19 17c-2.2 0-4.3-.3-6.3-.9L8.5 42.5l2.4-8.6C7.3 30.6 5 26.5 5 22 5 12.6 13.5 5 24 5Z"
+    fill="url(#hud-help-fill)" stroke="#2f855c" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M11.5 16.5a13.5 13.5 0 0 1 7-6.4" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/>
+  <path d="M19 18.2a5.2 5.2 0 0 1 10.2 1.4c0 3.6-5 4-5 7.6" fill="none" stroke="#2f855c" stroke-width="6.4" stroke-linecap="round"/>
+  <path d="M19 18.2a5.2 5.2 0 0 1 10.2 1.4c0 3.6-5 4-5 7.6" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="24.2" cy="32.4" r="3.2" fill="#2f855c"/>
+  <circle cx="24.2" cy="32.4" r="1.7" fill="#ffffff"/>
+  <path d="M41 3.5l1.1 2.9 2.9 1.1-2.9 1.1-1.1 2.9-1.1-2.9-2.9-1.1 2.9-1.1z" fill="#fff4a8" stroke="#d99a2b" stroke-width="0.9" stroke-linejoin="round"/>
+</svg>`

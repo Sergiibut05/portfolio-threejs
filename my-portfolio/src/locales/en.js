@@ -356,6 +356,10 @@ export default {
             cameraLook: 'Click · look around with the mouse',
             cameraCursor: 'Alt · show cursor   Esc · release'
         },
+        hud: {
+            leave: 'Leave',
+            help: 'Help'
+        },
         rotate: {
             title: 'Turn your phone',
             body: 'The island is played in landscape.',

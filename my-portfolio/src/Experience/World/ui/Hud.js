@@ -1,6 +1,6 @@
 import './ui.css'
 import { t, onLocaleChange } from '../../Utils/gameText.js'
-import { iconDisc, iconExit, iconHelp } from './icons.js'
+import { iconDisc, artExit, artHelp } from './icons.js'
 
 /**
  * In-game HUD (top-left) — round + score, clean glass-pastel family (plan §5).
@@ -32,18 +32,18 @@ export default class Hud {
         // Standalone exit button — top-right, under the settings gear, icon-only.
         this.exitBtn = document.createElement('button')
         this.exitBtn.type = 'button'
-        this.exitBtn.className = 'fz-hud-leave'
+        this.exitBtn.className = 'fz-hud-leave hud-icon'
         this.exitBtn.setAttribute('aria-label', t('common.leaveGame'))
-        this.exitBtn.innerHTML = `<span class="fz-hud-leave-icon">${iconExit}</span>`
+        this.exitBtn.innerHTML = `<span class="fz-hud-leave-icon">${artExit}</span><span class="hud-icon-label">${t('hud.leave')}</span>`
         document.body.appendChild(this.exitBtn)
 
         // Help "?" — reopens the tutorial; only shown while aiming (toggled by
         // FrisbeeSession, hidden during flight).
         this.helpBtn = document.createElement('button')
         this.helpBtn.type = 'button'
-        this.helpBtn.className = 'fz-hud-help'
+        this.helpBtn.className = 'fz-hud-help hud-icon'
         this.helpBtn.setAttribute('aria-label', t('common.howToPlay'))
-        this.helpBtn.innerHTML = `<span class="fz-hud-help-icon">${iconHelp}</span>`
+        this.helpBtn.innerHTML = `<span class="fz-hud-help-icon">${artHelp}</span><span class="hud-icon-label">${t('hud.help')}</span>`
         document.body.appendChild(this.helpBtn)
 
         // The HUD is on screen for a whole game; switching language from the
@@ -137,6 +137,10 @@ export default class Hud {
         if (label) label.textContent = t('frisbee.points')
         this.exitBtn?.setAttribute('aria-label', t('common.leaveGame'))
         this.helpBtn?.setAttribute('aria-label', t('common.howToPlay'))
+        const leave = this.exitBtn?.querySelector('.hud-icon-label')
+        if (leave) leave.textContent = t('hud.leave')
+        const help = this.helpBtn?.querySelector('.hud-icon-label')
+        if (help) help.textContent = t('hud.help')
         if (this._round) this.setRound(this._round)
     }
 

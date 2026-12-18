@@ -354,33 +354,27 @@
 
 /* Slot 1 of the shared top-right column (see --fz-fab-* in tokens.css): under
    the settings gear, in the slot the map button gives up while a game runs.
-   The top used to be a hardcoded 74px, which ignored the notch on a phone. */
+   An illustrated icon with its name under it, like the gear (.hud-icon in
+   style.css draws the art and the label): an open door with an arrow out. */
 .fz-hud-leave {
     position: fixed;
     top: calc(var(--fz-fab-top) + var(--fz-fab-step));
-    /* Centred under the gear, which is wider than these round buttons. */
-    right: calc(var(--fz-fab-right) + (var(--fz-hud-icon-w) - var(--fz-fab-size)) / 2);
+    right: var(--fz-fab-right);
     z-index: 2500;
-    width: var(--fz-fab-size);
-    height: var(--fz-fab-size);
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 1.5px solid var(--fz-fab-border);
-    background: var(--fz-fab-surface);
-    color: var(--fz-ink);
+    width: var(--fz-hud-icon-w);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 0;
+    border: 0;
+    border-radius: 14px;
+    background: none;
     cursor: pointer;
-    box-shadow:
-        var(--fz-fab-gloss),
-        var(--fz-fab-lip),
-        var(--fz-fab-edge),
-        var(--fz-fab-cast);
     opacity: 0;
     transform: translateY(-6px);
     pointer-events: none;
-    transition: opacity 0.26s ease, transform 0.26s var(--fz-fab-ease),
-        box-shadow 0.2s var(--fz-fab-ease),
-        background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    transition: opacity 0.26s ease, transform 0.26s var(--fz-fab-ease);
 }
 
 .fz-hud-leave.is-visible {
@@ -389,30 +383,8 @@
     pointer-events: auto;
 }
 
-/* Same fix as .fz-hud-help:hover — the red tint composited over white
-   instead of a 14% wash that made the button more see-through than at rest. */
-/* The one button here that is not mint: leaving is the destructive action, so
-   it warms to red as you reach for it while keeping the same physical body. */
-.fz-hud-leave:hover {
-    background: linear-gradient(178deg, #ffffff 0%, #fff1f1 52%, #ffe3e3 100%);
-    border-color: rgba(255, 130, 130, 0.7);
-    color: var(--fz-red);
-    transform: translateY(-2px);
-    box-shadow:
-        var(--fz-fab-gloss),
-        inset 0 -3px 0 rgba(230, 120, 120, 0.22),
-        0 5px 0 rgba(206, 96, 96, 0.30),
-        0 12px 24px rgba(120, 40, 40, 0.20), 0 24px 46px rgba(120, 40, 40, 0.10);
-}
-
-.fz-hud-leave:active {
-    transform: translateY(2px);
-    box-shadow:
-        var(--fz-fab-gloss),
-        inset 0 -3px 0 rgba(230, 120, 120, 0.22),
-        0 1px 0 rgba(206, 96, 96, 0.30),
-        var(--fz-fab-cast);
-}
+/* Reaching for the way out: the door swings a touch further open. */
+.fz-hud-leave:hover .hud-icon-art { transform: translateY(-3px) rotate(-6deg) scale(1.06); }
 
 .fz-hud-leave:focus-visible {
     outline: 2px solid var(--fz-green-400);
@@ -422,11 +394,6 @@
 .fz-hud-leave-icon {
     display: flex;
     line-height: 0;
-}
-
-.fz-hud-leave-icon svg {
-    width: 21px;
-    height: 21px;
 }
 
 .fz-hud-top {
@@ -669,34 +636,27 @@
     transform: scale(1.35);
 }
 
-/* ─── Help "?" button (top-right, under the exit button) ──────────────── */
-/* Slot 2. */
+/* ─── Help button (top-right, under the exit button) ──────────────────── */
+/* Slot 2. Illustrated like the rest of the row: a mint speech bubble. */
 .fz-hud-help {
     position: fixed;
     top: calc(var(--fz-fab-top) + 2 * var(--fz-fab-step));
-    /* Centred under the gear, which is wider than these round buttons. */
-    right: calc(var(--fz-fab-right) + (var(--fz-hud-icon-w) - var(--fz-fab-size)) / 2);
+    right: var(--fz-fab-right);
     z-index: 2500;
-    width: var(--fz-fab-size);
-    height: var(--fz-fab-size);
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    border: 1.5px solid var(--fz-fab-border);
-    background: var(--fz-fab-surface);
-    color: var(--fz-green-500);
+    width: var(--fz-hud-icon-w);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 0;
+    border: 0;
+    border-radius: 14px;
+    background: none;
     cursor: pointer;
-    box-shadow:
-        var(--fz-fab-gloss),
-        var(--fz-fab-lip),
-        var(--fz-fab-edge),
-        var(--fz-fab-cast);
     opacity: 0;
     transform: translateY(-6px) scale(0.9);
     pointer-events: none;
-    transition: opacity 0.22s ease, transform 0.22s var(--fz-fab-ease),
-        box-shadow 0.2s var(--fz-fab-ease),
-        background 0.16s ease, border-color 0.16s ease;
+    transition: opacity 0.22s ease, transform 0.22s var(--fz-fab-ease);
 }
 
 .fz-hud-help.is-visible {
@@ -705,27 +665,7 @@
     pointer-events: auto;
 }
 
-/* Opaque, not a 16% tint over a 60% rest state — that made hover fade the
-   button into the scene rather than light it up. Same mint, composited. */
-.fz-hud-help:hover {
-    background: var(--fz-fab-surface-hot);
-    border-color: rgba(95, 185, 143, 0.75);
-    transform: translateY(-2px);
-    box-shadow:
-        var(--fz-fab-gloss),
-        var(--fz-fab-lip),
-        var(--fz-fab-edge-hot),
-        var(--fz-fab-cast-hot);
-}
-
-.fz-hud-help:active {
-    transform: translateY(2px);
-    box-shadow:
-        var(--fz-fab-gloss),
-        var(--fz-fab-lip),
-        var(--fz-fab-edge-press),
-        var(--fz-fab-cast);
-}
+.fz-hud-help:hover .hud-icon-art { transform: translateY(-3px) rotate(6deg) scale(1.06); }
 
 .fz-hud-help:focus-visible {
     outline: 2px solid var(--fz-green-400);
@@ -733,7 +673,6 @@
 }
 
 .fz-hud-help-icon { display: flex; line-height: 0; }
-.fz-hud-help-icon svg { width: 22px; height: 22px; }
 
 /* ─── Announce (cinematic round/Start text) ───────────────────────────── */
 .fz-announce {
@@ -1778,4 +1717,19 @@
 
 @media (prefers-reduced-motion: reduce) {
     .fz-rotate-phone { animation: none; transform: rotate(-90deg); }
+}
+
+/* On a short screen (a phone in landscape) a column of three labelled icons
+   reaches down to the thumb buttons. There the minigame buttons join the top
+   ROW instead, to the left of the gear, where the map stands outside a game
+   (the map is hidden while one runs, so its place is free). */
+@media (max-height: 500px) {
+    .fz-hud-leave {
+        top: var(--fz-fab-top);
+        right: calc(var(--fz-fab-right) + var(--fz-hud-icon-step));
+    }
+    .fz-hud-help {
+        top: var(--fz-fab-top);
+        right: calc(var(--fz-fab-right) + 2 * var(--fz-hud-icon-step));
+    }
 }

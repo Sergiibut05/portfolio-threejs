@@ -196,6 +196,10 @@ export default {
             cameraLook: 'Clic · mover la cámara con el ratón',
             cameraCursor: 'Alt · mostrar cursor   Esc · soltar'
         },
+        hud: {
+            leave: 'Salir',
+            help: 'Ayuda'
+        },
         rotate: {
             title: 'Gira el móvil',
             body: 'La isla se juega en horizontal.',
