@@ -531,38 +531,21 @@ const allSources = [
         priority: 'decorative'
     },
 
-    // ─── Foliage SDF ──────────────────────────────────────────────
+    // ─── Leaf brush strokes (PictorialTrees) ─────────────────────
+    // 24 brush strokes (6×4) from arbol_pictorico.blend; coverage only.
     {
-        name: 'foliageTexture',
-        type: 'textureKtx',
-        path: '/texture/foliage/foliageSDF.ktx2',
+        name: 'treeLeafAtlas',
+        type: 'texture',
+        path: '/texture/foliage/hojas-pinceladas.png',
         modifier: (texture) => {
             texture.colorSpace = THREE.NoColorSpace
             texture.wrapS = THREE.ClampToEdgeWrapping
             texture.wrapT = THREE.ClampToEdgeWrapping
-            texture.minFilter = THREE.NearestFilter
-            texture.magFilter = THREE.NearestFilter
-            texture.generateMipmaps = false
         }
     },
 
-    // ─── Trees (visuals + Blender reference matrices) ────────────── critical
-    // Loaded with the critical batch so World.setupTrees() has items when 'ready' fires.
-    {
-        name: 'abedulTreeVisual',
-        type: 'gltfModel',
-        path: '/models/trees/Abedul-tree/Abedul-tree-compressed.glb'
-    },
-    {
-        name: 'normalTreeVisual',
-        type: 'gltfModel',
-        path: '/models/trees/Normal-tree/Normal-tree-compressed.glb'
-    },
-    {
-        name: 'oldTreeVisual',
-        type: 'gltfModel',
-        path: '/models/trees/Old-tree/Old-tree-compressed.glb'
-    },
+    // ─── Trees: where they stand (Blender references) ───────────── critical
+    // What stands there is built in code: World/PictorialTrees.js.
     {
         name: 'abedulTreeReferences',
         type: 'json',

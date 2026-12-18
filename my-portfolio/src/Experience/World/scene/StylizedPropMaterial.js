@@ -14,7 +14,7 @@ import {
 import { dayNightTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
 
-/** Unit vector toward the directional sun (same convention as Foliage.js). */
+/** Unit vector toward the directional sun (props, tree leaves: PictorialTrees.js). */
 export const propSunDirection = uniform(new THREE.Vector3(4, 5, -3).normalize())
 
 /** Lit-side albedo multiplier (Vector3 uniform; tweak in lil-gui under Environment). */

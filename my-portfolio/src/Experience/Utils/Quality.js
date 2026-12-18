@@ -252,12 +252,8 @@ export default class Quality extends EventEmitter {
      */
     get grassViewRadius() { return this.isLow ? 12.5 : (this.isMobileHigh ? 14.5 : 18) }
     get grassViewAhead()  { return this.isLow ? 8 : (this.isMobileHigh ? 9.5 : 12) }
-    /**
-     * Foliage SDF cubes (Bushes / dense vegetation). Every one is an
-     * alpha-tested plane, so these are overdrawn fill -- the cost a mobile GPU
-     * feels most and the one a 6-inch screen shows least.
-     */
-    get foliagePlanes()   { return this.isLow ? 36 : (this.isMobileHigh ? 52 : 80) }
+    // Tree leaf density and trunk detail per level: see treeLod() in
+    // World/scene/TreeShapes.js.
 
     /**
      * Ground positions offered to the meadow decor (flowers, clover, stones).

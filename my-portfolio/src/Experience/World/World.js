@@ -28,8 +28,7 @@ import Footprints from './Footprints.js'
 import FootDust from './FootDust.js'
 import PatioScene from './PatioScene.js'
 import { jsonInstancesToObjects } from './scene/SceneUtils.js'
-import Trees from './Trees.js'
-import Bushes from './Bushes.js'
+import PictorialTrees from './PictorialTrees.js'
 import FakeShadow from './FakeShadow.js'
 import ActivityPrompt from './ActivityPrompt.js'
 import SocialArea from './SocialArea.js'
@@ -176,12 +175,11 @@ export default class World {
         this._onSourceLoaded(['parkThingsModel'], _placeFire)
 
         this.experience.loadSpy?.mark('    mundo: flores + luciernagas + fuego')
-        // Trees — instanced per type from reference models
+        // Trees and bushes -- pictorial, built in code where the references
+        // put the old trees (see PictorialTrees.js)
         this.setupTrees()
 
-        this.experience.loadSpy?.mark('    mundo: arboles')
-        // Bushes (standalone, ready for future reference models)
-        this.bushes = new Bushes()
+        this.experience.loadSpy?.mark('    mundo: arboles + arbustos')
 
         // Blob shadows. Always built now -- what is INSIDE depends on the
         // tier. See setupFakeShadows().
@@ -325,44 +323,18 @@ export default class World {
 
     setupTrees() {
         const res = this.resources.items
-
-        const treeConfigs = [
-            {
-                name: 'Abedul',
-                visual: res.abedulTreeVisual?.scene,
-                references: this._jsonToRefs(res.abedulTreeReferences),
-                colorA: '#663000',
-                colorB: '#ff5e00',
-                foliageOpts: { shadowOffset: 0.181, threshold: 0.3, seeThroughEdgeMin: 0.06973, seeThroughEdgeMax: 0.348654, colorAPresence: 0.09 }
+        // The old tree types mark zones: Normal the green woods, Abedul the
+        // autumn side, Old the five special spots.
+        this.pictorialTrees = new PictorialTrees({
+            zones: {
+                verde: this._jsonToRefs(res.normalTreeReferences),
+                otono: this._jsonToRefs(res.abedulTreeReferences),
+                especial: this._jsonToRefs(res.oldTreeReferences),
             },
-            {
-                name: 'Normal',
-                visual: res.normalTreeVisual?.scene,
-                references: this._jsonToRefs(res.normalTreeReferences),
-                colorA: '#3b7500',
-                colorB: '#4e9301',
-                foliageOpts: { shadowOffset: 1.0, threshold: 0.3, seeThroughEdgeMin: 0.06973, seeThroughEdgeMax: 0.348654, colorAPresence: 0.5 }
-            },
-            {
-                name: 'Old',
-                visual: res.oldTreeVisual?.scene,
-                references: this._jsonToRefs(res.oldTreeReferences),
-                colorA: '#d01616',
-                colorB: '#bf4745',
-                foliageOpts: { shadowOffset: 0.041, threshold: 0.3, seeThroughEdgeMin: 0.275, seeThroughEdgeMax: 0.707, colorAPresence: 0.835 }
-            }
-        ]
-
-        this.trees = []
-        for (const cfg of treeConfigs) {
-            if (!cfg.visual || cfg.references.length === 0) {
-                console.warn(`Trees: skipping "${cfg.name}" — missing visual or references`)
-                continue
-            }
-
-            const tree = new Trees(cfg.name, cfg.visual, cfg.references, cfg.colorA, cfg.colorB, cfg.foliageOpts || {})
-            this.trees.push(tree)
-        }
+            isDirtAt: (x, z) => this.isDirtAt(x, z),
+        })
+        this.trees = this.pictorialTrees.groups
+        this.experience.loadSpy?.mark(`    mundo: ${JSON.stringify(this.pictorialTrees.stats)}`)
     }
 
     /**
@@ -422,7 +394,7 @@ export default class World {
 
         this._treeShadowsPlaced = true
         for (const tree of this.trees) {
-            this.fakeShadow.createTreeShadows(tree.references, TREE_SHADOW_RADIUS, groundYAt)
+            this.fakeShadow.createTreeShadows(tree.references, tree.shadowRadius ?? TREE_SHADOW_RADIUS, groundYAt)
         }
     }
 
@@ -702,10 +674,6 @@ export default class World {
             for (const tree of this.trees) {
                 tree.update()
             }
-        }
-
-        if (this.bushes) {
-            this.bushes.update()
         }
 
         // Update patio scene (water animation)

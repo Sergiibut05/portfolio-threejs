@@ -70,7 +70,17 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
 - CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
-- Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. Los instanciados (hierba, árboles) no se benefician: sus límites cubren la isla. Contador en `#debug`.
+- Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.
+
+## Árboles y arbustos pictóricos
+
+`World/PictorialTrees.js` + `World/scene/TreeShapes.js`, a partir de `arbol_pictorico.blend` (copa = volumen, hojas = pinceladas en su capa exterior, color = rampa según luz, profundidad y altura).
+
+- Las posiciones salen de las referencias de Blender de los árboles antiguos (`*-tree-references.json`). El tipo antiguo marca la zona: Normal = verde, Abedul = otoño, Old = 5 corazones. Lo que se planta en cada sitio se elige en `ZONES`, por arboledas. Los arbustos se añaden junto a algunos árboles, nunca sobre tierra ni arena.
+- Formas en `SHAPES`: bolas, conos, cubos, cilindros y corazón. Las geométricas son superficies implícitas y cada hoja usa su gradiente como normal, así las caras se iluminan como caras. Una rampa de UN solo tono por árbol (`RAMPS`): mezclar dos paletas en una copa se probó y se descartó.
+- Coste: por trozo de isla de 48 m, 1 draw de hojas (un quad instanciado por hoja, orientado a cámara en el vertex shader, sin `instanceMatrix`), 1 de troncos fusionados y 1 de volúmenes de copa solo para la sombra. Más 1 de fruta. La densidad de hojas y el detalle del tronco dependen de la calidad (`treeLod`); cambiar de calidad los reconstruye.
+- Hojas y corteza son Lambert con `applyDefaultLighting`. Atlas de pinceladas: `static/texture/foliage/hojas-pinceladas.png` (6×4, solo cobertura).
+- `world.trees` sigue siendo `[{ references, colliders, shadowRadius, update }]` (árboles y arbustos): de ahí salen las sombras de mancha, los rayos al suelo y la cámara orbital.
 
 ## Optimización para Rendimiento
 
@@ -89,7 +99,7 @@ Frame:
 
 1. **Instancing**
    - Grass: Millones de instancias renderizadas en 1 draw call
-   - Trees, Bushes: Instanced meshes con matriz de transformaciones
+   - Árboles y arbustos: un quad instanciado por hoja, por trozos de isla (ver PictorialTrees)
 
 2. **LOD (Level of Detail)**
    - Árboles: High-poly cerca, low-poly lejos
@@ -178,7 +188,7 @@ my-portfolio/src/
     ├── Utils/                   # Time, Sizes, Quality, DynamicResolution, Resources,
     │                            # Debug (#debug), StatsOverlay (#stats), AudioManager,
     │                            # MobileControls, GamepadControls, i18n…
-    └── World/                   # World.js + ~50 sistemas (Character, Grass, Foliage,
+    └── World/                   # World.js + ~50 sistemas (Character, Grass, PictorialTrees,
         │                        # Trees, Environment, Fire, minijuegos, HouseInterior…)
         ├── TSL/                 # FloorShader, GroundShader, StylizedWaterShader,
         │                        # CloudShader, NoiseNodes
@@ -335,7 +345,7 @@ const collider = ColliderDesc.trimesh(vertices, indices);
 - `RenderPipeline` solo recompila si `needsUpdate = true`; asignar `outputNode` no basta (`_buildPostProcessingPipeline` ya lo marca).
 - `RTTNode`/`convertToTexture` se re-renderizan en **cada** `renderer.render()` que los usa, y `FRAME` no lo evita (el contador de frame avanza en cada render anidado). Para una vez por frame: `autoUpdate = false` + `textureNeedsUpdate = true` a mano.
 - `DenoiseNode` es un nodo en línea, no un pase: se recalcula en cada shader que lo samplee.
-- En `positionNode` de un InstancedMesh, desde **r187** `positionLocal` llega YA instanciado (en r183 llegaba sin la instancia). Grass, Flowers y Foliage trabajan en espacio mundo respecto a la raíz/centro de cada instancia (`aInstanceWorldPos`, `aFoliageCenter`); la altura local sale de `positionGeometry`. Valida cualquier cambio así moviendo la cámara, no con capturas fijas.
+- En `positionNode` de un InstancedMesh, desde **r187** `positionLocal` llega YA instanciado (en r183 llegaba sin la instancia). Grass y Flowers trabajan en espacio mundo respecto a la raíz de cada instancia (`aInstanceWorldPos`); las hojas de PictorialTrees no usan `instanceMatrix` (su centro va en `iCenter`); la altura local sale de `positionGeometry`. Valida cualquier cambio así moviendo la cámara, no con capturas fijas.
 - Los transparentes `DoubleSide` se dibujan dos veces salvo `forceSinglePass = true`.
 - El pase de sombra hereda `map.a`, `colorNode.a`, `castShadowNode` y `maskShadowNode`, **no** `opacityNode`.
 - En Firefox three no desactiva la uniformidad de derivadas de WGSL: dentro de ramas por píxel hay que samplear con `.level(0)`.
