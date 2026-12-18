@@ -7,38 +7,25 @@ import RotateHint from '../World/ui/RotateHint.js'
 // the bottom-right corner and the run button tucked in to its lower left --
 // and it has to read the notch's safe-area insets, which only CSS can.
 
-// Thumb-button icons, in the sticker style of the rest of the UI (World/ui/
-// icons.js): a coloured fill, an outline in a darker shade of its own hue and
-// a white gloss stroke. On the frosted buttons a coloured drawing reads far
-// better than a white glyph did over bright grass.
-
-// Run: a coral sneaker with speed lines behind it.
+// A runner, drawn in round strokes so it reads at thumb size.
 const ICON_RUN = `
-<svg viewBox="0 0 48 48" fill="none" width="36" height="36" aria-hidden="true">
-  <path d="M2.5 17.5h7M1.5 24h6M3.5 30.5h4" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M10 31c0-7 2-13 5-17l6 2.2c1 3.4 4 5.2 8 5.6l5 1c5 1 8.6 3.6 9 8.2Z" fill="#ff8a7a" stroke="#b8423f" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M8 31h37v2.6a4.4 4.4 0 0 1-4.4 4.4H12.4A4.4 4.4 0 0 1 8 33.6Z" fill="#ffffff" stroke="#b8423f" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M17 27.4c5-1.2 10.6-.6 15.4 1.8" stroke="#9fe0bf" stroke-width="3" stroke-linecap="round"/>
-  <path d="M21.4 19.6l2.6-2.4M25 21.2l2.4-2.6" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
-  <path d="M13.6 23.6a12 12 0 0 1 2.4-5.6" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.9"/>
+<svg viewBox="0 0 24 24" fill="none" width="30" height="30" aria-hidden="true">
+  <circle cx="14.6" cy="4.4" r="2.3" fill="currentColor"/>
+  <path d="M13.2 8.6 11 14.2l-3 2.6H5.2M11 14.2l3.2 2.2.2 4.4M12.8 9.6 9.2 10.6 7.4 13.2M12.8 9.6l2.8 2.6 3 .2"
+    stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`
 
-// Frisbee: the coral disc of the HUD.
 const ICON_DISC = `
-<svg viewBox="0 0 48 48" fill="none" width="46" height="46" aria-hidden="true">
-  <ellipse cx="24" cy="27.5" rx="18" ry="8" fill="#e5615c" stroke="#a8323a" stroke-width="2.4"/>
-  <ellipse cx="24" cy="23.5" rx="18" ry="8" fill="#ff8a7a" stroke="#a8323a" stroke-width="2.4"/>
-  <ellipse cx="24" cy="23.5" rx="9" ry="3.6" fill="#ffb3a8" stroke="#a8323a" stroke-width="1.6"/>
-  <path d="M11.4 20.6a17 6 0 0 1 8.4-3.6" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.95"/>
+<svg viewBox="0 0 24 24" fill="none" width="30" height="30" aria-hidden="true">
+  <ellipse cx="12" cy="13.5" rx="8.5" ry="3.6" fill="rgba(255,255,255,0.28)" stroke="currentColor" stroke-width="2"/>
+  <ellipse cx="12" cy="11.2" rx="8.5" ry="3.6" fill="rgba(255,255,255,0.5)" stroke="currentColor" stroke-width="2"/>
 </svg>`
 
-// Interact: a pointing hand with little tap marks over the fingertip.
+// Generic "interact" (tap hand) — the world action button outside minigames.
 const ICON_INTERACT = `
-<svg viewBox="0 0 48 48" fill="none" width="46" height="46" aria-hidden="true">
-  <path d="M22 2.8v3.6M14.6 5.6l2.2 2.6M29.4 5.6l-2.2 2.6" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M19 25V12.6a3 3 0 0 1 6 0V22l1.2-.2a3 3 0 0 1 3.6 2.3 3 3 0 0 1 3.6 2.1 3 3 0 0 1 4 2.6V34c0 6-4.6 10.4-10.4 10.4h-2.6c-3.6 0-6.4-1.6-8.4-4.4l-4.8-6.6a3 3 0 0 1 4.6-3.8Z" fill="#ffd6b8" stroke="#a8643a" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M25 22v5M29.8 24.2v4M34.4 26.6v3.6" stroke="#a8643a" stroke-width="1.8" stroke-linecap="round"/>
-  <path d="M21.2 13v8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.95"/>
+<svg viewBox="0 0 24 24" fill="none" width="27" height="27" aria-hidden="true">
+  <path d="M9 11V6a1.7 1.7 0 0 1 3.4 0v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="M12.4 11V9.4a1.6 1.6 0 0 1 3.2 0V11M15.6 11v-.6a1.6 1.6 0 0 1 3.2 0V15a4.6 4.6 0 0 1-4.6 4.6h-1.7a4.6 4.6 0 0 1-3.7-1.9l-2-2.7a1.6 1.6 0 0 1 2.4-2l1.1 1.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`
 
 const ACTION_ICONS = { interact: ICON_INTERACT, frisbee: ICON_DISC }
