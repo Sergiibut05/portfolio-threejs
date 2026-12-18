@@ -1,6 +1,7 @@
 import './ui.css'
 import { inputGlyph } from './InputGlyph.js'
 import * as THREE from 'three'
+import { bendPoint } from '../scene/CurvedWorld.js'
 
 /**
  * InteractBadge — the smallest possible "you can press this here".
@@ -105,7 +106,7 @@ export default class InteractBadge {
         if (!camera || !sizes) return
 
         if (!worldPos) return
-        _v.copy(worldPos).project(camera)
+        bendPoint(_v.copy(worldPos)).project(camera)
 
         // Behind the camera or off the edges: no badge. Without the z test a
         // point behind you projects to a mirrored position in front of you.

@@ -6,6 +6,7 @@ import {
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { ignoreAO } from './aoMask.js'
+import { curveDrop } from './scene/CurvedWorld.js'
 
 /**
  * WindLines — cartoon "gust" ribbons drifting through the air.
@@ -99,6 +100,8 @@ class Ribbon {
 
             const width = taper.mul(bulge).mul(this.uThickness)
             world.addAssign(vec4(vec3(0, 1, 0).mul(side.mul(width)), 0))
+            // Own vertexNode: bend by hand like everything else (CurvedWorld.js).
+            world.subAssign(vec4(0, curveDrop(world.xz), 0, 0))
 
             return cameraProjectionMatrix.mul(cameraViewMatrix.mul(world))
         })()

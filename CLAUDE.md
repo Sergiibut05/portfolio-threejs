@@ -62,6 +62,15 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - **Un material iluminado nuevo DEBE pasar por uno de los dos.** Un Lambert/Standard sin ellos solo recibiría el sol y saldría oscuro.
 - Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez).
 
+## Curvatura de planeta (Petit Planet)
+
+`World/scene/CurvedWorld.js` baja cada vértice `k·|xz − jugador|²` (k = 1/2R, R = 60 m, slider en `#debug`). Es un parche de `NodeMaterial.setupPosition` (y de los sprites, la culling y `renderer.render`), así que todo material de la escena del mundo se curva solo, sombras incluidas. La física sigue plana.
+
+- Material que NO debe curvarse (cielo, fondos lejanos): `material.flatWorld = true`.
+- Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
+- CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
+- Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
+
 ## Optimización para Rendimiento
 
 ### Rendering Pipeline

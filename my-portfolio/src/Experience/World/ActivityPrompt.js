@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
 import StartEmblem from './ui/StartEmblem.js'
+import { bendPoint } from './scene/CurvedWorld.js'
 
 // Known location of the frisbee activity anchor (where the dog waits / the
 // player starts the minigame), in Blender Z-up space: (6.6989, -5.72696,
@@ -212,7 +213,7 @@ export default class ActivityPrompt {
 
         this.screenPosition.copy(this.anchorPosition)
         this.screenPosition.y += 0.9
-        this.screenPosition.project(this.camera.instance)
+        bendPoint(this.screenPosition).project(this.camera.instance)
 
         // Hide when off-screen — behind the camera OR projected outside the
         // viewport (the old code only handled "behind", so a side-exit left a

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
 import StartEmblem from './ui/StartEmblem.js'
+import { bendPoint } from './scene/CurvedWorld.js'
 
 /**
  * BeachPrompt — the floating activity mark over the beach court, mirroring
@@ -68,7 +69,7 @@ export default class BeachPrompt {
             this.emblem.setActive(shouldOpen)
         }
 
-        this.screen.copy(this.anchor).project(this.camera.instance)
+        bendPoint(this.screen.copy(this.anchor)).project(this.camera.instance)
         // Hide when behind the camera OR projected outside the viewport — a
         // side-exit would otherwise leave it pinned to the screen edge.
         const onScreen = this.screen.z <= 1 &&

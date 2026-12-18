@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
+import { intersectCurved } from './scene/CurvedWorld.js'
 
 export default class Raycaster
 {
@@ -156,7 +157,7 @@ export default class Raycaster
         this.raycaster.setFromCamera(this.mouse, this.camera.instance)
         
         const meshes = this.interactiveObjects.map(obj => obj.mesh)
-        const intersects = this.raycaster.intersectObjects(meshes)
+        const intersects = intersectCurved(this.raycaster, meshes)
 
         const interactiveObject = this._pickInteractive(intersects)
         if(interactiveObject?.onClick)
@@ -176,7 +177,7 @@ export default class Raycaster
         this.raycaster.setFromCamera(this.mouse, this.camera.instance)
         
         const meshes = this.interactiveObjects.map(obj => obj.mesh)
-        const intersects = this.raycaster.intersectObjects(meshes)
+        const intersects = intersectCurved(this.raycaster, meshes)
 
         const interactiveObject = this._pickInteractive(intersects)
         if(interactiveObject?.onClick)
@@ -207,7 +208,7 @@ export default class Raycaster
         this.raycaster.setFromCamera(this.mouse, this.camera.instance)
         
         const meshes = this.interactiveObjects.map(obj => obj.mesh)
-        const intersects = this.raycaster.intersectObjects(meshes)
+        const intersects = intersectCurved(this.raycaster, meshes)
 
         const hitObject = this._pickInteractive(intersects)
 

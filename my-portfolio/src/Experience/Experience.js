@@ -21,6 +21,7 @@ import MoveHint from './World/ui/MoveHint.js'
 import FrameSpy from './Utils/FrameSpy.js'
 import LoadSpy from './Utils/LoadSpy.js'
 import CoverScene from './CoverScene.js'
+import { installCurvedWorld, setCurvedScene, updateCurveOrigin, curvedWorldDebug, curvedWorldSettings } from './World/scene/CurvedWorld.js'
 
 let instance = null
 
@@ -66,6 +67,12 @@ export default class Experience {
         this.sizes = new Sizes()
         this.time = new Time()
         this.scene = new THREE.Scene()
+        // Small-planet curvature: patched into three's node materials before
+        // anything is built. See World/scene/CurvedWorld.js.
+        installCurvedWorld()
+        setCurvedScene(this.scene)
+        this.curvedWorld = curvedWorldSettings // { enabled, radius }
+        if (this.debug.active) curvedWorldDebug(this.debug.ui)
         this.resources = new Resources(sources)
 
         // Physics shares this Rapier load; must exist before World constructs Physics.
@@ -730,6 +737,7 @@ export default class Experience {
         if (!this.ready) {
             this.world.update()
             this.camera.update()
+            this._followCurveOrigin()
             this.renderer.update()
             return
         }
@@ -740,6 +748,13 @@ export default class Experience {
         this.world.update()
         this.audio?.update()
         this.camera.update()
+        this._followCurveOrigin()
         this.renderer.update()
+    }
+
+    // The planet's top is wherever the player stands (World/scene/CurvedWorld.js).
+    _followCurveOrigin() {
+        const p = this.world?.character?.position ?? this.camera.instance.position
+        updateCurveOrigin(p.x, p.z)
     }
 }

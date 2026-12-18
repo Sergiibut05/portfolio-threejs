@@ -843,6 +843,9 @@ export default class Environment {
             depthWrite: false,
             fog: false
         })
+        // Not bent by the planet curvature (scene/CurvedWorld.js): the dome
+        // is 60 m around the camera and would sink below the island.
+        material.flatWorld = true
         material.colorNode = vec3(skyColor)
 
         // Drawn LAST among the opaques and pinned to the far plane, so it is
