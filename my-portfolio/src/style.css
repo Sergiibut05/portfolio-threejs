@@ -2384,14 +2384,41 @@ body.is-in-world .quality-fab.hud-icon.map-fab:active
     pointer-events: none;
 }
 
+/* The stick's catch zone: the lower-left of the screen, not a 150px box. The
+   stick is dynamic (MobileControls.createJoystick): invisible at rest, it
+   appears wherever the thumb lands in here and fades on release, as in most
+   professional mobile games. The top is left free for the minigame HUD. */
 #joystick-area
 {
     position: absolute;
-    left: calc(max(10px, env(safe-area-inset-left, 0px)) + 14px);
-    bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 10px);
-    width: 150px;
-    height: 150px;
+    left: 0;
+    bottom: 0;
+    width: min(46vw, 440px);
+    height: 64%;
     pointer-events: auto;
+}
+
+/* Where the stick lives, drawn faintly until it has been used once: a ghost
+   of the dish and the thumb. Gone while a thumb is on it, and for good once
+   the player has found it (.stick-learned on #mobile-controls). */
+.mc-stick-hint
+{
+    position: absolute;
+    left: calc(max(10px, env(safe-area-inset-left, 0px)) + 24px);
+    bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 20px);
+    width: 104px;
+    height: 104px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0 20px, rgba(255, 255, 255, 0.03) 21px);
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+}
+
+#mobile-controls.is-sticking .mc-stick-hint,
+#mobile-controls.stick-learned .mc-stick-hint
+{
+    opacity: 0;
 }
 
 #buttons-area
@@ -2458,7 +2485,7 @@ body.is-in-world .quality-fab.hud-icon.map-fab:active
     border-width: 2.5px;
 }
 
-.mc-btn--primary svg { width: 38px; height: 38px; }
+.mc-btn--primary svg { width: 50px; height: 50px; }
 
 .mc-btn.is-pressed
 {
@@ -2477,7 +2504,8 @@ body.is-in-world .quality-fab.hud-icon.map-fab:active
 @media (orientation: portrait)
 {
     #buttons-area { width: 150px; height: 128px; bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 40px); }
-    #joystick-area { bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 36px); }
+    #joystick-area { width: 58vw; height: 50%; }
+    .mc-stick-hint { bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 44px); }
     .mc-btn--primary { width: 82px; height: 82px; }
 }
 
