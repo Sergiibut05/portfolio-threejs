@@ -319,10 +319,14 @@ export default class PictorialTrees {
             return center.add(sway).add(right.mul(rx).add(up.mul(ry)).mul(data.w))
         })()
 
-        // Colour: the blend's ramp lookup, lit by the scene's own sun.
+        // Colour: the blend's ramp lookup, lit by the scene's own sun. Depth in
+        // the crown (centro) and height (abajo) only nudge it: Lambert already
+        // darkens the side away from the sun, and at the blend's weights
+        // (0.3 + 0.7·centro, 0.5 + 0.5·top) a third of the leaves landed on
+        // the ramp's darkest stop.
         const light = clamp(dot(normalize(nrad), propSunDirection).mul(U.sunGain).add(0.5), 0, 1)
-        const f = light.mul(data.y.mul(0.7).add(0.3))
-            .mul(float(1).sub(data.z).mul(0.5).add(0.5))
+        const f = light.mul(data.y.mul(0.25).add(0.75))
+            .mul(float(1).sub(data.z).mul(0.2).add(0.8))
             .add(data.x.sub(0.5).mul(0.1))
             .add(roll.z.sub(0.5).mul(0.12))
         const ramp = texture(rampTex, vec2(clamp(f, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).rgb
@@ -363,6 +367,10 @@ export default class PictorialTrees {
         ;[0.4, 0.62, 0.86].forEach((p, i) => { bc = mix(bc, color(BARK[i + 1]), step(p, bf)) })
         b.colorNode = bc.mul(1.35).mul(dayNightLitTint)
         applyDefaultLighting(b)
+        // GTAO reads the gaps between the braided strands as deep creases and
+        // paints them black: the trunk came out as dark stripes. The bark's
+        // own ramp already carries the grooves.
+        excludeFromAO(b)
         this.barkMaterial = b
 
         // ── Fruit ──

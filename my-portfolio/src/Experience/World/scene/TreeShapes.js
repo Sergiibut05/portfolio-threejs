@@ -20,16 +20,22 @@
 import * as THREE from 'three'
 
 // ── Colour ramps (one row each of a small texture; see PictorialTrees) ──────
-// One hue per ramp: dark core → lit rim. Mixing two palettes on one crown
+// One hue per ramp: shaded side → lit rim. Mixing two palettes on one crown
 // (flowers over leaves) was tried and dropped -- it read as noise.
+// Kept narrow and saturated on purpose: the median leaf sits at f ≈ 0.4 and
+// Lambert shades the crown again on top, so a ramp that starts near black
+// (as the blend's did) turns every crown's underside black. Made in OKLCH:
+// one hue per ramp (a few degrees cooler in the shade for the greens, redder
+// for the warm ones), chroma near the gamut edge, albedo lightness (× leafGain)
+// 0.55 → 0.80, i.e. ~3:1 in luminance where the blend's ramps spanned ~13:1.
 export const RAMPS = {
-    hoja:    [[0.155, '#1d4a2a'], [0.30, '#33703f'], [0.47, '#5f9c48'], [0.60, '#8fc25a'], [0.90, '#c6e48a']],
-    seto:    [[0.155, '#163f2a'], [0.30, '#2a6640'], [0.47, '#4b8f52'], [0.60, '#77b562'], [0.90, '#a9d68a']],
-    pino:    [[0.155, '#0e2a22'], [0.30, '#1f4a3a'], [0.47, '#4f8a52'], [0.60, '#a7cf6a'], [0.90, '#e6f2b0']],
-    menta:   [[0.155, '#174a3c'], [0.30, '#2a7259'], [0.47, '#4fa883'], [0.60, '#86cfa8'], [0.90, '#c3ecd3']],
-    naranja: [[0.155, '#5c2410'], [0.30, '#9a4119'], [0.47, '#d9712c'], [0.60, '#f09a4a'], [0.90, '#ffd2a0']],
-    dorado:  [[0.155, '#5a3a0a'], [0.30, '#a8741a'], [0.47, '#e9b72e'], [0.60, '#f8d86e'], [0.90, '#fff4c8']],
-    rosa:    [[0.155, '#7a2d4d'], [0.30, '#b8517a'], [0.47, '#e889ad'], [0.60, '#f7b6cf'], [0.90, '#ffe1ec']],
+    hoja:    [[0.155, '#387606'], [0.30, '#508506'], [0.47, '#6a9801'], [0.60, '#83a80a'], [0.90, '#9cb706']],
+    seto:    [[0.155, '#027423'], [0.30, '#18861a'], [0.47, '#3f9928'], [0.60, '#5ba933'], [0.90, '#74b93e']],
+    pino:    [[0.155, '#017152'], [0.30, '#048452'], [0.47, '#169b4a'], [0.60, '#50aa48'], [0.90, '#77b847']],
+    menta:   [[0.155, '#027756'], [0.30, '#078961'], [0.47, '#2f9d70'], [0.60, '#48ae7e'], [0.90, '#5fbf8b']],
+    naranja: [[0.155, '#984e01'], [0.30, '#ab5e05'], [0.47, '#c27006'], [0.60, '#d68107'], [0.90, '#e99205']],
+    dorado:  [[0.155, '#956303'], [0.30, '#a67503'], [0.47, '#b88a0a'], [0.60, '#c79d08'], [0.90, '#d5b107']],
+    rosa:    [[0.155, '#aa3b66'], [0.30, '#bc4d79'], [0.47, '#d1618f'], [0.60, '#e372a4'], [0.90, '#f583b8']],
 }
 export const RAMP_NAMES = Object.keys(RAMPS)
 
@@ -51,8 +57,20 @@ const IMPLICIT = {
     },
 }
 const SPAN = { heart: [1.2, 1.25, 0.8] } // unit box the shape fits in
-const VOLUME = { cone: 1 / 3, box: 1.9, cyl: 1.5, heart: 1.0 }
-const blobVolume = (b) => (VOLUME[b.type] ?? 1) * b.r[0] * b.r[1] * b.r[2]
+/**
+ * Leaves live in a thin shell, so a blob gets its share of them by SURFACE.
+ * By volume a small blob starved: the pagoda's tip and the top cube read as
+ * a few loose leaves floating over the rest.
+ */
+function blobArea(b) {
+    const [a, h, c] = b.r
+    if (b.type === 'box') return 8 * (a * h + h * c + a * c) * 0.95
+    if (b.type === 'cyl') return 2 * Math.PI * a * c + Math.PI * (a + c) * 2 * h
+    if (b.type === 'cone') return Math.PI * a * (a + Math.hypot(a, h))
+    const k = SPAN[b.type] ?? [1, 1, 1], q = 1.6075 // ellipsoid (Thomsen)
+    const x = (a * k[0]) ** q, y = (h * k[1]) ** q, z = (c * k[2]) ** q
+    return 4 * Math.PI * ((x * y + x * z + y * z) / 3) ** (1 / q)
+}
 
 function rotY(v, a) {
     const c = Math.cos(a), s = Math.sin(a)
@@ -106,7 +124,7 @@ function sampleBlob(b, rand, shell) {
 
 function scatterLeaves(spec, rand, density) {
     const out = []
-    const vols = spec.blobs.map(blobVolume)
+    const vols = spec.blobs.map(blobArea)
     const total = vols.reduce((a, v) => a + v, 0)
     const shell = spec.shell ?? 0.55
     const count = Math.round(spec.leaves * density)
@@ -256,44 +274,55 @@ const T = (o) => ({ scale: 0.72, kind: 'tree', ...o })
 const B = (o) => ({ scale: 0.8, kind: 'bush', ...o })
 
 export const SHAPES = {
-    bola: T({ leaves: 400, leafSize: 0.4, shell: 0.65, jitter: 0.22,
-        blobs: [{ c: [0, 3.1, 0], r: [1.3, 1.2, 1.3] }],
+    // Crowns sit LOW and wide on a short trunk (bottom ~1 m, about the
+    // character's head) and are covered by few BIG strokes: ~0.4 m cards,
+    // ~1.8 card-areas of stroke per m² of crown surface (the old foliage's
+    // cover). With half that, as before, every face was a sieve: the sky
+    // showed through the columns and the crown read as loose confetti.
+    bola: T({ leaves: 420, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+        blobs: [{ c: [0, 2.85, 0], r: [1.5, 1.38, 1.5] }],
         trunk: { strands: 3, radius: 0.16, twist: 0.8, bend: 0.12, lean: 0.08 } }),
-    frutal: T({ leaves: 420, leafSize: 0.4, shell: 0.65, jitter: 0.22,
-        blobs: [{ c: [0, 2.9, 0], r: [1.45, 1.15, 1.4] }], fruit: { count: 9, size: 0.13 },
+    frutal: T({ leaves: 445, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+        blobs: [{ c: [0, 2.7, 0], r: [1.65, 1.3, 1.6] }], fruit: { count: 9, size: 0.13 },
         trunk: { strands: 3, radius: 0.17, twist: 0.6, bend: 0.25, lean: 0.12 } }),
-    cubo: T({ leaves: 700, leafSize: 0.27, jitter: 0.06,
-        blobs: [{ type: 'box', c: [0, 3.0, 0], r: [1.15, 1.05, 1.15], shell: 0.9, p: 10 }],
+    cubo: T({ leaves: 430, leafSize: 0.55, jitter: 0.06,
+        blobs: [{ type: 'box', c: [0, 2.8, 0], r: [1.3, 1.2, 1.3], shell: 0.9, p: 10 }],
         trunk: { strands: 2, radius: 0.16, twist: 0.6, bend: 0.05 } }),
-    cubos: T({ leaves: 760, leafSize: 0.26, jitter: 0.06,
-        blobs: [{ type: 'box', c: [0, 2.3, 0], r: [1.05, 0.75, 1.05], rotY: 0.2, shell: 0.9, p: 10 }, { type: 'box', c: [0, 3.75, 0], r: [0.7, 0.55, 0.7], rotY: 1.0, shell: 0.9, p: 10, noTrunk: true }],
+    cubos: T({ leaves: 510, leafSize: 0.55, jitter: 0.06,
+        blobs: [{ type: 'box', c: [0, 2.2, 0], r: [1.2, 0.85, 1.2], rotY: 0.2, shell: 0.9, p: 10 }, { type: 'box', c: [0, 3.7, 0], r: [0.82, 0.62, 0.82], rotY: 1.0, shell: 0.9, p: 10, noTrunk: true }],
         trunk: { strands: 2, radius: 0.16, twist: 0.6, bend: 0.04 } }),
-    pagoda: T({ leaves: 620, leafSize: 0.25, jitter: 0.08,
-        blobs: [{ type: 'cyl', c: [0, 1.7, 0], r: [1.25, 0.3, 1.25], shell: 0.8, p: 4 }, { type: 'cyl', c: [0, 2.75, 0], r: [0.95, 0.27, 0.95], shell: 0.8, p: 4, noTrunk: true },
-                { type: 'cyl', c: [0, 3.7, 0], r: [0.65, 0.25, 0.65], shell: 0.8, p: 4, noTrunk: true }, { c: [0, 4.4, 0], r: [0.32, 0.3, 0.32], noTrunk: true }],
+    // thicker tiers (no pole showing between them) and a small tier as the
+    // tip instead of a ball narrower than one leaf
+    pagoda: T({ leaves: 540, leafSize: 0.5, jitter: 0.08,
+        blobs: [{ type: 'cyl', c: [0, 1.7, 0], r: [1.4, 0.36, 1.4], shell: 0.8, p: 4 }, { type: 'cyl', c: [0, 2.75, 0], r: [1.08, 0.33, 1.08], shell: 0.8, p: 4, noTrunk: true },
+                { type: 'cyl', c: [0, 3.7, 0], r: [0.75, 0.3, 0.75], shell: 0.8, p: 4, noTrunk: true }, { type: 'cyl', c: [0, 4.5, 0], r: [0.45, 0.27, 0.45], shell: 0.75, p: 4, noTrunk: true }],
         trunk: { strands: 2, radius: 0.15, twist: 0.3, bend: 0.03 }, poleTo: 4.3 }),
-    columna: T({ leaves: 560, leafSize: 0.25, jitter: 0.06,
-        blobs: [{ type: 'cyl', c: [0, 2.9, 0], r: [0.78, 1.55, 0.78], shell: 0.88, p: 10 }],
+    columna: T({ leaves: 350, leafSize: 0.53, jitter: 0.06,
+        blobs: [{ type: 'cyl', c: [0, 2.75, 0], r: [0.92, 1.6, 0.92], shell: 0.88, p: 10 }],
         trunk: { strands: 2, radius: 0.14, twist: 0.4, bend: 0.03 } }),
-    corazon: T({ leaves: 680, leafSize: 0.26, jitter: 0.08, scale: 0.8,
-        blobs: [{ type: 'heart', c: [0, 3.2, 0], r: [1.15, 1.05, 1.0], shell: 0.88 }],
+    corazon: T({ leaves: 430, leafSize: 0.46, jitter: 0.08, scale: 0.8,
+        blobs: [{ type: 'heart', c: [0, 3.0, 0], r: [1.3, 1.2, 1.12], shell: 0.88 }],
         trunk: { strands: 3, radius: 0.16, twist: 0.7, bend: 0.12 } }),
     // bushes: no trunk, never wider than ~1.1 m
-    caja: B({ leaves: 260, leafSize: 0.21, jitter: 0.06,
+    caja: B({ leaves: 210, leafSize: 0.34, jitter: 0.06,
         blobs: [{ type: 'box', c: [0, 0.48, 0], r: [0.55, 0.48, 0.55], shell: 0.9, p: 10 }] }),
-    dado: B({ leaves: 170, leafSize: 0.19, jitter: 0.06,
+    dado: B({ leaves: 130, leafSize: 0.31, jitter: 0.06,
         blobs: [{ type: 'box', c: [0, 0.38, 0], r: [0.4, 0.38, 0.4], shell: 0.88, p: 5 }] }),
-    barril: B({ leaves: 230, leafSize: 0.21, jitter: 0.06,
+    barril: B({ leaves: 180, leafSize: 0.33, jitter: 0.06,
         blobs: [{ type: 'cyl', c: [0, 0.52, 0], r: [0.5, 0.52, 0.5], shell: 0.88, p: 10 }] }),
-    bolita: B({ leaves: 170, leafSize: 0.28, shell: 0.65, jitter: 0.2,
+    bolita: B({ leaves: 140, leafSize: 0.38, shell: 0.75, jitter: 0.2,
         blobs: [{ c: [0, 0.52, 0], r: [0.56, 0.52, 0.56] }] }),
 }
 
-/** Per quality: leaf density and trunk detail. */
+/**
+ * Per quality: leaf density and trunk detail. Density is relative to the
+ * catalogue's counts; fewer leaves come out bigger (same cover), so keep it
+ * from dropping far: at 0.45 the strokes grew to 0.6 m blots.
+ */
 export function treeLod(quality) {
-    if (quality?.isLow) return { density: 0.45, sides: 4, rings: 5, branchRings: 3, maxStrands: 2, roots: 3 }
-    if (quality?.isMobileHigh) return { density: 0.65, sides: 5, rings: 6, branchRings: 4, maxStrands: 2, roots: 3 }
-    return { density: 0.85, sides: 5, rings: 7, branchRings: 4, maxStrands: 3, roots: 3 }
+    if (quality?.isLow) return { density: 0.55, sides: 4, rings: 5, branchRings: 3, maxStrands: 2, roots: 3 }
+    if (quality?.isMobileHigh) return { density: 0.75, sides: 5, rings: 6, branchRings: 4, maxStrands: 2, roots: 3 }
+    return { density: 1, sides: 5, rings: 7, branchRings: 4, maxStrands: 3, roots: 3 }
 }
 
 /** Scale every length of a spec (positions, radii, leaf size, trunk). */
