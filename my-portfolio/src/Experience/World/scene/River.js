@@ -10,11 +10,15 @@ import Experience from '../../Experience.js'
 import { createStylizedWaterNode, createStylizedWaterDefaults } from '../TSL/StylizedWaterShader.js'
 import { dayNightTint } from '../DayNight.js'
 import { withAOMask } from '../aoMask.js'
-import { addHorizonGround } from './CurvedWorld.js'
+import { addHorizonGround, tessellateForCurve } from './CurvedWorld.js'
 
 // Lift of the whole water plane: separates it from near-coplanar ground
 // (less z-precision stress at the seam) and reads better against the banks.
 const WATER_LIFT = 0.11
+// Longest triangle edge (m) of the water on the curved world. The 14-vertex
+// plane sank under its banks (see tessellateForCurve); at 2 m the sag is
+// L²/(8R) ≈ 8 mm, well inside the lift.
+const WATER_MAX_EDGE = 2
 
 export default class River {
     constructor(gltf, options = {}) {
@@ -60,6 +64,11 @@ export default class River {
         mat.fragmentNode = withAOMask(
             createStylizedWaterNode(this.uniforms).mul(vec4(dayNightTint, 1.0)),
             { writesDepth: false })
+
+        mesh.updateWorldMatrix(true, false)
+        const flat = mesh.geometry
+        mesh.geometry = tessellateForCurve(flat, WATER_MAX_EDGE, mesh.matrixWorld)
+        flat.dispose()
 
         mesh.material?.dispose?.()
         mesh.material = mat

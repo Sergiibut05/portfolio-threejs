@@ -68,6 +68,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 - Material que NO debe curvarse (cielo, fondos lejanos): `material.flatWorld = true`.
 - Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
+- La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m).
 - CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
 - Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.

@@ -20,6 +20,7 @@ import {
 import Experience from '../../Experience.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dequantizeGeometry } from './SceneUtils.js'
+import { tessellateForCurve } from './CurvedWorld.js'
 import { snoise } from '../TSL/NoiseNodes.js'
 import { dayNightTint } from '../DayNight.js'
 import { ignoreAO } from '../aoMask.js'
@@ -44,6 +45,9 @@ import { ignoreAO } from '../aoMask.js'
 // biases the depth test rather than moving anything.
 const GRASS_TOP_Y = 0.2036
 const CLEARANCE = 0.002
+// Longest triangle edge (m) of the field and its fringe on the curved world:
+// sag = L²/(8R) ≈ 2 mm at 1 m with R = 60, inside the polygon offset.
+const PITCH_MAX_EDGE = 1
 
 export default class BaseballPitch {
     constructor(gltf) {
@@ -102,6 +106,16 @@ export default class BaseballPitch {
 
         this._buildFringe()
 
+        // A 4-vertex quad cannot follow the planet's curve: it sank under the
+        // grass (see tessellateForCurve). After the bounds above, which read
+        // the quad as it was authored.
+        this.root.traverse((child) => {
+            if (!child.isMesh) return
+            const old = child.geometry
+            child.geometry = tessellateForCurve(old, PITCH_MAX_EDGE, child.matrixWorld)
+            old.dispose()
+        })
+
         if (this.experience.debug?.active) this._setFringeDebug()
     }
 
@@ -152,9 +166,10 @@ export default class BaseballPitch {
             positions.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1)
             indices.push(b, b + 2, b + 1, b, b + 3, b + 2)
         }
-        const geo = new THREE.BufferGeometry()
+        let geo = new THREE.BufferGeometry()
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
         geo.setIndex(indices)
+        geo = tessellateForCurve(geo, PITCH_MAX_EDGE)
 
         // Field-local coords in world units come straight from the vertex
         // positions (the mesh itself carries the field's rotation + centre).

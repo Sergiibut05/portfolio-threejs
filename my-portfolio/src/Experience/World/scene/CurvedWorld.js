@@ -299,6 +299,95 @@ export function updateCurveOrigin(x, z) {
     curveOrigin.value.set(x, z)
 }
 
+/**
+ * The bend moves VERTICES: between them a triangle stays flat, so a big flat
+ * polygon is a chord under the curve and sinks below the (finely meshed)
+ * ground around it -- by k·L²/4 in the middle of an edge L metres long:
+ * 3 m for the 40 m diagonal of the baseball field, which vanished under the
+ * grass, as the 14-vertex river did. Ground decals and water must be meshed
+ * finely enough for that sag to stay under their clearance over the ground.
+ *
+ * Returns a new geometry where no edge is longer than `maxEdge` metres in
+ * world XZ (`matrix` = the mesh's matrixWorld, if it is scaled). Edges are
+ * split at their midpoint, the same on both triangles that share one, so the
+ * result has no cracks; every attribute is interpolated linearly. A plane
+ * keeps its exact shape: only its triangle count grows.
+ */
+export function tessellateForCurve(geometry, maxEdge = 1, matrix = null) {
+    if (geometry.groups.length > 1) {
+        console.warn('tessellateForCurve: geometries with groups are not supported')
+        return geometry
+    }
+    const attrs = Object.keys(geometry.attributes).map((name) => {
+        const a = geometry.attributes[name]
+        const arr = []
+        for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) arr.push(a.getComponent(i, c))
+        return { name, size: a.itemSize, arr }
+    })
+    // world XZ of every vertex, grown along with the attributes
+    const pos = geometry.attributes.position
+    const wx = [], wz = []
+    for (let i = 0; i < pos.count; i++) {
+        _v.fromBufferAttribute(pos, i)
+        if (matrix) _v.applyMatrix4(matrix)
+        wx.push(_v.x); wz.push(_v.z)
+    }
+    let count = pos.count
+    let tris = geometry.index ? Array.from(geometry.index.array) : Array.from({ length: count }, (_, i) => i)
+    const max2 = maxEdge * maxEdge
+    const long = (a, b) => (wx[a] - wx[b]) ** 2 + (wz[a] - wz[b]) ** 2 > max2
+
+    for (let pass = 0; pass < 16; pass++) {
+        const mids = new Map()
+        const mid = (a, b) => {
+            const key = a < b ? `${a},${b}` : `${b},${a}`
+            let m = mids.get(key)
+            if (m === undefined) {
+                m = count++
+                for (const at of attrs) {
+                    for (let c = 0; c < at.size; c++) at.arr.push((at.arr[a * at.size + c] + at.arr[b * at.size + c]) * 0.5)
+                }
+                wx.push((wx[a] + wx[b]) * 0.5); wz.push((wz[a] + wz[b]) * 0.5)
+                mids.set(key, m)
+            }
+            return m
+        }
+        const out = []
+        for (let t = 0; t < tris.length; t += 3) {
+            const v = [tris[t], tris[t + 1], tris[t + 2]]
+            const m = [0, 1, 2].map((e) => (long(v[e], v[(e + 1) % 3]) ? mid(v[e], v[(e + 1) % 3]) : -1))
+            const n = (m[0] >= 0) + (m[1] >= 0) + (m[2] >= 0)
+            if (n === 0) {
+                out.push(v[0], v[1], v[2])
+            } else if (n === 3) {
+                out.push(v[0], m[0], m[2], m[0], v[1], m[1], m[2], m[1], v[2], m[0], m[1], m[2])
+            } else if (n === 1) {
+                // edge e (a→b) split at s; c is the opposite corner
+                const e = m.findIndex((x) => x >= 0)
+                const a = v[e], b = v[(e + 1) % 3], c = v[(e + 2) % 3], s = m[e]
+                out.push(a, s, c, s, b, c)
+            } else {
+                // edge e (a→b) kept; b→c split at s1, c→a at s2
+                const e = m.findIndex((x) => x < 0)
+                const a = v[e], b = v[(e + 1) % 3], c = v[(e + 2) % 3]
+                const s1 = m[(e + 1) % 3], s2 = m[(e + 2) % 3]
+                out.push(s1, c, s2, a, b, s1, a, s1, s2)
+            }
+        }
+        const done = out.length === tris.length
+        tris = out
+        if (done) break
+    }
+
+    const g = new THREE.BufferGeometry()
+    for (const at of attrs) g.setAttribute(at.name, new THREE.Float32BufferAttribute(at.arr, at.size))
+    g.setIndex(tris)
+    if (g.attributes.normal) g.normalizeNormals()
+    g.computeBoundingBox()
+    g.computeBoundingSphere()
+    return g
+}
+
 /** CPU twin of the shader: lowers `v` (a world point) in place. */
 export function bendPoint(v) {
     const k = target()
