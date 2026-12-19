@@ -137,7 +137,10 @@ written twice.
 ## Credits
 
 The low-poly models are partly hand-made in Blender and partly the work of
-[Isa Lousberg](https://isalousberg.com/). The soundtrack is generated with Suno.
+[Isa Lousberg](https://isalousberg.com/). The ground-sit animation is retargeted
+from [Quaternius](https://quaternius.com/)' CC0 library, via
+[Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app). The soundtrack is
+generated with Suno.
 The whole thing owes a great deal to [Bruno Simon](https://bruno-simon.com/) and
 [Three.js Journey](https://threejs-journey.com/), where I learned most of what
 makes it run.

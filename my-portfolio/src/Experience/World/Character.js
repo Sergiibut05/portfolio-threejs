@@ -3,6 +3,7 @@ import Experience from '../Experience.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { keyboardTaken } from '../Utils/keyboardOwners.js'
 import { socialAreaOwnsArrows } from './SocialArea.js'
+import { deriveIdleClips } from './CharacterClips.js'
 
 /**
  * The character's albedo at full night.
@@ -22,6 +23,7 @@ import { socialAreaOwnsArrows } from './SocialArea.js'
 const NIGHT_NEUTRAL = new THREE.Color('#fff0dd')
 const _white = new THREE.Color(1, 1, 1)
 const _neutral = new THREE.Color()
+const _headPos = new THREE.Vector3()
 
 /**
  * Physical key positions that drive the character, mapped to the four
@@ -219,7 +221,7 @@ export default class Character {
         // Reused input vector — no per-frame allocation (GC hitches).
         this._dir = new THREE.Vector3()
 
-        // State machine: idle | walking | running | resting
+        // State machine: idle | walking | running | resting | groundSit
         this.state = 'idle'
         // Seconds the character has stood still (drives idle effects like MusicNotes).
         // Reset to 0 the moment the player moves, throws, or a minigame locks movement.
@@ -227,8 +229,16 @@ export default class Character {
         this.runDuration = 0
         this.restAfterRunThreshold = 2.0
         this.isSprinting = false
-        // Idle (happy) animation plays slightly faster while humming/singing.
+        // While humming the idle hands over to the full "happy" clip, played
+        // slightly faster. `_singMix` is that hand-over (0 calm, 1 humming),
+        // `_levelMix` how much of it is the head-levelled happy (low camera).
         this.singIdleSpeed = 1.18
+        this.singFadeTime = 0.6       // s, calm idle <-> humming
+        // Left alone long enough (he has been humming for half a minute by
+        // then), he sits down on the ground. Any input gets him up.
+        this.groundSitAfter = 40      // s of idle
+        this._singMix = 0
+        this._levelMix = 0
 
         // Footprints: stamped every stride while walking on dirt (see World).
         this.strideWalk = 0.7         // metres between prints when walking
@@ -401,6 +411,16 @@ export default class Character {
             else if (n.includes('rest')) this.actions.rest = this.mixer.clipAction(clip)
         }
 
+        // The idle is not "happy" itself but derived from it (CharacterClips):
+        // half its sway and the head level. "happy" and a head-levelled copy
+        // stay as layers of the idle, for humming (see _updateIdleMix).
+        if (this.actions.happy) {
+            const { calm, level } = deriveIdleClips(this.actions.happy.getClip(), this.model)
+            this.actions.idle = this.mixer.clipAction(calm)
+            this.actions.happyLevel = this.mixer.clipAction(level)
+        }
+        this._headBone = this.model.getObjectByName('mixamorigHead')
+
         for (const [key, action] of Object.entries(this.actions)) {
             const oneShot = key === 'rest' || key === 'throw'
             if (oneShot) {
@@ -433,8 +453,10 @@ export default class Character {
             action.setEffectiveWeight(0)
         }
 
-        this.activeAction = this.actions.happy ?? Object.values(this.actions)[0]
+        this.activeAction = this.actions.idle ?? this.actions.happy ?? Object.values(this.actions)[0]
         if (this.activeAction) this.activeAction.setEffectiveWeight(1)
+
+        this._loadGroundSit()
 
         this.mixer.addEventListener('finished', (e) => {
             // Guarded on the state as well as the clip. Belt and braces with
@@ -446,8 +468,29 @@ export default class Character {
         })
     }
 
+    /**
+     * The ground sit (static/models/human/sit-ground.json). Baked offline from
+     * Mesh2Motion's "Sit Ground Idle" (Quaternius, CC0), retargeted to this rig
+     * with the hands IK'd onto the thighs: his arms are too short to prop him
+     * on the ground the way the original does. Hips.position is already in the
+     * GLB clips' frame. Fetched after load: it is a nice-to-have, 5 KB gzip.
+     */
+    _loadGroundSit() {
+        fetch('/models/human/sit-ground.json')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((json) => {
+                if (!json || !this.mixer) return
+                const clip = THREE.AnimationClip.parse(json)
+                clip.uuid = THREE.MathUtils.generateUUID()   // parse() copies json.uuid, which it has none of
+                const action = this.mixer.clipAction(clip)
+                action.setLoop(THREE.LoopRepeat)
+                this.actions.groundSit = action
+            })
+            .catch(() => {})
+    }
+
     _transitionTo(newState) {
-        const map = { idle: 'happy', walking: 'walk', running: 'running', resting: 'rest' }
+        const map = { idle: this.actions?.idle ? 'idle' : 'happy', walking: 'walk', running: 'running', resting: 'rest', groundSit: 'groundSit' }
         const newAction = this.actions?.[map[newState]]
         if (!newAction) return
         if (newAction === this.activeAction) { this.state = newState; return }
@@ -458,7 +501,10 @@ export default class Character {
         const from = this.state
         const gaitSwap = (from === 'walking' && newState === 'running')
             || (from === 'running' && newState === 'walking')
-        const fade = newState === 'resting' ? 0.4
+        // Sitting down is slow on purpose: the crossfade IS the sitting down.
+        const fade = newState === 'groundSit' ? 1.2
+            : from === 'groundSit' ? 0.35
+            : newState === 'resting' ? 0.4
             : gaitSwap ? 0.3
             : newState === 'idle' ? 0.22 : 0.2
         // play() because 'rest' is no longer running from boot -- see
@@ -477,10 +523,76 @@ export default class Character {
         // aligned between clips of different length, which is worth nothing
         // here and costs exactly the thing we just spent the block above
         // guaranteeing.
-        if (this.activeAction) newAction.crossFadeFrom(this.activeAction, fade, false)
+        this._crossFade(newAction, fade)
 
         this.activeAction = newAction
         this.state = newState
+    }
+
+    /** The humming layers that ride on the idle action (see _updateIdleMix). */
+    _idleLayers() {
+        const a = this.actions
+        return a?.idle ? [a.happy, a.happyLevel].filter(Boolean) : []
+    }
+
+    /**
+     * crossFadeFrom(activeAction), plus the idle's humming layers: they fade
+     * out with the idle and in with it, restarted alongside it so all three
+     * stay on the same frame. Their `.weight` is the share of the idle each
+     * one gets; the fade multiplies on top, so the sum stays exactly the
+     * idle's and nothing leaks toward the rest pose mid-blend.
+     */
+    _crossFade(newAction, fade) {
+        const old = this.activeAction
+        if (!old) return
+        newAction.crossFadeFrom(old, fade, false)
+        if (old === this.actions.idle) {
+            for (const layer of this._idleLayers()) if (layer.enabled) layer.fadeOut(fade)
+        }
+        if (newAction === this.actions.idle) {
+            this._singMix = 0
+            newAction.weight = 1
+            for (const layer of this._idleLayers()) {
+                layer.reset().play()
+                layer.weight = 0
+                layer.fadeIn(fade)
+            }
+        }
+    }
+
+    /**
+     * Calm idle <-> humming, and which humming. "happy" holds the head ~20°
+     * up: lovely seen from above, he looks up at you; from a camera at his
+     * own height he stares at the sky. So the lower the camera, the more of
+     * the head-levelled copy. Only runs in idle: leaving it, the shares
+     * freeze and the crossfade carries all three out together.
+     */
+    _updateIdleMix(dt) {
+        const idle = this.actions?.idle
+        if (!idle || this.state !== 'idle') return
+        const happy = this.actions.happy, level = this.actions.happyLevel
+
+        const singing = this.experience.world?.musicNotes?.isSinging === true
+        const step = dt / this.singFadeTime
+        this._singMix = THREE.MathUtils.clamp(this._singMix + (singing ? step : -step), 0, 1)
+        const s = this._singMix * this._singMix * (3 - 2 * this._singMix)
+
+        // Camera elevation over the head: >= 25° the original, <= 5° levelled.
+        const cam = this.experience.camera?.instance
+        if (cam && this._headBone) {
+            this._headBone.getWorldPosition(_headPos)
+            const dx = cam.position.x - _headPos.x, dz = cam.position.z - _headPos.z
+            const elev = THREE.MathUtils.radToDeg(Math.atan2(cam.position.y - _headPos.y, Math.hypot(dx, dz)))
+            const target = 1 - THREE.MathUtils.smoothstep(elev, 5, 25)
+            this._levelMix += (target - this._levelMix) * (1 - Math.exp(-dt / 0.35))
+        }
+        const w = this._levelMix
+
+        idle.weight = 1 - s
+        happy.weight = s * (1 - w)
+        level.weight = s * w
+        const scale = 1 + (this.singIdleSpeed - 1) * s
+        for (const a of [idle, happy, level]) a.timeScale = scale
     }
 
     // ─── Input ──────────────────────────────────────────────────────────
@@ -920,7 +1032,7 @@ export default class Character {
             // warp: false for the same reason as the locomotion fades -- the
             // wind-up is 3.333s against the idle's 2.033s, so warping opened
             // every throw at 1.64x speed before settling.
-            action.crossFadeFrom(this.activeAction, 0.2, false)
+            this._crossFade(action, 0.2)
         }
 
         this.activeAction = action
@@ -1035,8 +1147,8 @@ export default class Character {
             want = 'stopped'
         }
 
-        if (this.state === 'resting') {
-            // Moving interrupts the rest; nothing else does.
+        if (this.state === 'resting' || this.state === 'groundSit') {
+            // Moving interrupts the rest (or gets him up); nothing else does.
             if (hasInput && want !== 'stopped') this._transitionTo(want)
             return
         }
@@ -1044,6 +1156,8 @@ export default class Character {
         if (want === 'stopped') {
             if (this.runDuration >= this.restAfterRunThreshold) {
                 this._transitionTo('resting')
+            } else if (this.state === 'idle' && this.idleTime >= this.groundSitAfter && this.actions.groundSit) {
+                this._transitionTo('groundSit')
             } else if (this.state !== 'idle') {
                 this._transitionTo('idle')
             }
@@ -1068,11 +1182,6 @@ export default class Character {
         const singing = this.experience.world?.musicNotes?.isSinging === true
         const openUV = singing ? this._uvSingOpen : this._uvOpen
         const closedUV = singing ? this._uvSingClosed : this._uvClosed
-
-        // Subtly speed up the idle (humming) loop while singing.
-        if (this.actions?.happy) {
-            this.actions.happy.setEffectiveTimeScale(singing ? this.singIdleSpeed : 1.0)
-        }
 
         this.blinkTimer += deltaTime
 
@@ -1162,7 +1271,8 @@ export default class Character {
              * through the whole door transition; start a minigame mid-stride
              * and the cutscene opens on a running man going nowhere.
              *
-             * Deliberately only the locomotion states. The other things that
+             * Deliberately only the locomotion states (and the ground sit,
+             * which is idle that went on too long). The other things that
              * lock movement are POSES that need the lock to exist at all --
              * the throw, sitting on a bench, the volleyball bump -- and
              * forcing idle over those would break the very animations the
@@ -1174,7 +1284,7 @@ export default class Character {
              * do this, and it costs a string comparison on a frame that has
              * already decided to do almost nothing.
              */
-            if (this.state === 'walking' || this.state === 'running') {
+            if (this.state === 'walking' || this.state === 'running' || this.state === 'groundSit') {
                 this._transitionTo('idle')
             }
             // And no momentum survives the lock: unlocked after a sit or a
@@ -1184,6 +1294,7 @@ export default class Character {
 
             this.idleTime = 0
             this._updateBlinking(dt)
+            this._updateIdleMix(dt)
             if (this.mixer) this.mixer.update(dt)
             this._applyKickPose(dt)
             this._applyBumpPose(dt)
@@ -1274,6 +1385,7 @@ export default class Character {
 
         // Blinking
         this._updateBlinking(dt)
+        this._updateIdleMix(dt)
 
         // Animation mixer (+ procedural kick / bump layered on top)
         if (this.mixer) this.mixer.update(dt)

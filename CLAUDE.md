@@ -83,6 +83,15 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - Hojas y corteza son Lambert con `applyDefaultLighting`, ambas fuera del GTAO (`excludeFromAO`): en la corteza el GTAO pinta de negro las grietas entre hebras. Las rampas son estrechas (~3:1 en luminancia): con las del blend, que empezaban casi en negro, la cara en sombra de cada copa salía negra. Las hojas se reparten por SUPERFICIE de cada volumen, no por volumen. Atlas de pinceladas: `static/texture/foliage/hojas-pinceladas.png` (6×4, solo cobertura).
 - `world.trees` sigue siendo `[{ references, colliders, shadowRadius, update }]` (árboles y arbustos): de ahí salen las sombras de mancha, los rayos al suelo y la cámara orbital.
 
+## Animaciones del personaje
+
+Rig Mixamo (`human-walk-meshopt.glb`): solo los huesos `mixamorig*` tienen pesos; los `Ctrl_*` se animan pero no deforman nada.
+
+- **Idle** = `happy` derivado al cargar (`World/CharacterClips.js`): movimiento ×0,5 alrededor de su pose media y cabeza nivelada a −2°. `happy` mira ~20° hacia arriba: desde una cámara baja parece mirar al cielo.
+- **Tarareo** (`musicNotes.isSinging`): el idle cede a `happy` original + `happy` con la cabeza nivelada, mezclados por la elevación de la cámara sobre la cabeza (≥25° original, ≤5° nivelada). Son capas de la acción idle (`_idleLayers`, `_crossFade`): entran y salen con ella y sus `.weight` suman 1.
+- **Sentado en el suelo** tras `groundSitAfter` s quieto: `static/models/human/sit-ground.json` (`AnimationClip.toJSON`, 15 fps, 5 KB gzip), horneado de "Sit Ground Idle" de Mesh2Motion (Quaternius, CC0): retarget por rotaciones de mundo, IK de brazos con las manos sobre los muslos (los brazos no llegan al suelo), menos inclinación atrás, cabeza a 0°, movimiento ×1,6.
+- Un clip derivado o importado debe conservar `mixamorigHips.position` **en el marco de los clips** (y ≈ 0,3 de pie): el bind pose del skin vive en otra escala (mide 2,0 de alto frente a 1,13) y `skeleton.pose()` no devuelve la pose de reposo de los clips. Una pista que falta hace que el mixer mezcle hacia el estado del nodo: salto en cada crossfade.
+
 ## Optimización para Rendimiento
 
 ### Rendering Pipeline
