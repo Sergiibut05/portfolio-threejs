@@ -31,6 +31,7 @@ import {
     getDistanceAttenuation, cameraPosition, normalize, pow
 } from 'three/tsl'
 import { propLightsNode } from './StylizedPropMaterial.js'
+import { curveDrop } from './CurvedWorld.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
 
 /** Point lights the model evaluates; the campfire pool plus the interior lamp. */
@@ -177,7 +178,12 @@ export function applyDefaultLighting(material, { lawn = null } = {}) {
         const irradiance = direct.add(indirect).toVar()
 
         for (const slot of pointSlots) {
-            const toLight = slot.position.sub(positionWorld)
+            // positionWorld is BENT (CurvedWorld lowers every vertex with its
+            // distance to the player), so the light is bent the same way, or
+            // the campfire's pool would rise off the ground as you walk away.
+            // curveK is per scene: 0, no bend, in the flat ones.
+            const lightPos = slot.position.sub(vec3(0, curveDrop(slot.position.xz), 0))
+            const toLight = lightPos.sub(positionWorld)
             const dist = toLight.length()
             const attenuation = getDistanceAttenuation({
                 lightDistance: dist,

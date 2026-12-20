@@ -2,13 +2,14 @@ import * as THREE from 'three'
 import {
     instancedArray, instanceIndex,
     hash, sin, cos, vec2, vec3, vec4, float, uniform,
-    uv, time, smoothstep, mix, fract, length, clamp, positionLocal
+    uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { snoise } from './TSL/NoiseNodes.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
 import { addBloomSource } from '../Renderer.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
+import { bendPoint } from './scene/CurvedWorld.js'
 
 const _bloomProbe = new THREE.Sphere()
 
@@ -118,7 +119,8 @@ export default class Fire {
             const d = this._flameData
             for (let i = 0; i < this.fireCount; i++) {
                 const s = d[i * 4 + 3]
-                _bloomProbe.center.set(d[i * 4], d[i * 4 + 1] + 0.8 * s, d[i * 4 + 2])
+                // Where it is DRAWN: the planet bend lowers it with distance.
+                bendPoint(_bloomProbe.center.set(d[i * 4], d[i * 4 + 1] + 0.8 * s, d[i * 4 + 2]))
                 _bloomProbe.radius = 1.6 * s
                 if (frustum.intersectsSphere(_bloomProbe)) return true
             }
@@ -162,33 +164,51 @@ export default class Fire {
         const seed = hash(instanceIndex).mul(100.0)
 
         // ── Vertex: organic sway (stronger toward the tip) + breathe pulse ──
-        const h = positionLocal.y   // 0 (base) .. 1 (tip), normalized
+        //
+        // positionGeometry, NOT positionLocal. positionLocal is a varying that
+        // setupPosition keeps assigning -- first this positionNode, then the
+        // planet bend (CurvedWorld) -- and the fragment stage reads its FINAL
+        // value. The erosion below used it as "height in the flame", so the
+        // bend's drop (k·d², ~2 m at 15 m from the player) pushed the height
+        // negative: pow() of a negative is NaN, the flame got discarded from
+        // the base up and, walking away, floated off its logs and vanished.
+        const P = positionGeometry
+        const h = P.y   // 0 (base) .. 1 (tip), normalized
         const swayX = sin(h.mul(3.0).add(time.mul(6.2)).add(seed)).mul(h).mul(this.uSwayAmt)
         const swayZ = cos(h.mul(2.4).add(time.mul(5.1)).add(seed)).mul(h).mul(this.uSwayAmt)
         const pulse = sin(time.mul(8.0).add(seed)).mul(0.05).add(1.0)
 
         const local = vec3(
-            positionLocal.x.add(swayX),
-            positionLocal.y.mul(this.uElongation).mul(pulse),
-            positionLocal.z.add(swayZ)
+            P.x.add(swayX),
+            P.y.mul(this.uElongation).mul(pulse),
+            P.z.add(swayZ)
         )
 
+        const flamePos = base.add(local.mul(fireScale))   // world, unbent
         const material = new THREE.MeshBasicNodeMaterial()
-        material.positionNode = base.add(local.mul(fireScale))
+        material.positionNode = flamePos
         material.side = THREE.DoubleSide
 
         // ── Fragment: noise erosion with height-based threshold ──
+        //
+        // The fragment works on the UNBENT world position (what positionLocal
+        // used to carry here before the bend existed), so the flame looks the
+        // same at any distance from the player. Built from positionGeometry
+        // only, so the varying cannot pick up the bend whatever order the
+        // vertex shader is emitted in.
+        const vPos = varying(flamePos, 'vFlamePos')
+        const fh = vPos.y
         const t = time.mul(this.uSpeed)
 
-        const n1 = snoise(vec2(positionLocal.x.mul(this.uNoiseFreq).add(seed),  h.mul(this.uNoiseFreqY).sub(t.mul(1.6))))
-        const n2 = snoise(vec2(positionLocal.z.mul(this.uNoiseFreq).sub(seed),  h.mul(this.uNoiseFreqY.mul(1.4)).sub(t.mul(2.3))))
+        const n1 = snoise(vec2(vPos.x.mul(this.uNoiseFreq).add(seed),  fh.mul(this.uNoiseFreqY).sub(t.mul(1.6))))
+        const n2 = snoise(vec2(vPos.z.mul(this.uNoiseFreq).sub(seed),  fh.mul(this.uNoiseFreqY.mul(1.4)).sub(t.mul(2.3))))
         const n01 = n1.add(n2).mul(0.25).add(0.5)   // ≈ 0..1
 
-        const threshold = mix(this.uErodeBase, this.uErodeTop, h.pow(this.uErodePow))
+        const threshold = mix(this.uErodeBase, this.uErodeTop, fh.max(0).pow(this.uErodePow))
         const erode = n01.sub(threshold)
 
         // ── Colour: white-hot EROSION RIM over an orange→red body gradient ──
-        const bodyCol = mix(this.uColorMid, this.uColorOuter, smoothstep(0.10, 0.85, h))
+        const bodyCol = mix(this.uColorMid, this.uColorOuter, smoothstep(0.10, 0.85, fh))
         const rim = smoothstep(0.0, this.uRimWidth, erode)
         const coreCol = this.uColorCore.mul(this.uCoreBoost)
 
