@@ -268,10 +268,35 @@ function buildTrunk(spec, rand, lod) {
 }
 
 // ── Catalogue ───────────────────────────────────────────────────────────────
-// Lab sizes (metres), scaled by `scale` to the island's trees (~3–3.5 m tall,
-// like the ones they replace). `variants` builds that many seeds per shape.
+// Lab sizes (metres), scaled by `scale` to the ~3 m trees the first version
+// planted (like the ones they replace), and then by TREE_SIZE / BUSH_SIZE.
 const T = (o) => ({ scale: 0.72, kind: 'tree', ...o })
 const B = (o) => ({ scale: 0.8, kind: 'bush', ...o })
+
+/**
+ * Island size of the plants, relative to the catalogue (compared at 1, 0.8,
+ * 0.7 and 0.6 in the woods). At 1 the trees stood ~3 m, nearly three times
+ * the character, with 2.2 m crowns: the woods read as a wall of leaves. At
+ * 0.7 each tree reads on its own, about twice his height, with sky between
+ * the crowns; at 0.6 the crowns came down onto his head. Everything scales
+ * with it -- crowns, trunks, strokes, fruit, chunk bounds, colliders and blob
+ * shadows (PictorialTrees).
+ */
+export const TREE_SIZE = 0.7
+export const BUSH_SIZE = 0.7
+/**
+ * Heights shrink a little less than widths (trees only): the trunk keeps some
+ * length, so the crown's underside stays near his head (~0.95 m) instead of
+ * at his shoulders.
+ */
+const TREE_HEIGHT_KEEP = 0.3
+/**
+ * Leaves per plant follow size^LEAF_COUNT_EXP. scatterLeaves keeps the cover
+ * (fewer leaves come out bigger), so a smaller crown gets fewer, slightly
+ * larger strokes for its size (x1.2 at 0.7) -- 26 % fewer leaves for the
+ * island, and the brushwork reads at the same scale on screen.
+ */
+const LEAF_COUNT_EXP = 1
 
 export const SHAPES = {
     // Crowns sit LOW and wide on a short trunk (bottom ~1 m, about the
@@ -327,12 +352,17 @@ export function treeLod(quality) {
 
 /** Scale every length of a spec (positions, radii, leaf size, trunk). */
 function scaled(spec) {
-    const k = spec.scale
+    const tree = spec.kind === 'tree'
+    const size = tree ? TREE_SIZE : BUSH_SIZE
+    const k = spec.scale * size
+    // the whole crown rises by what its lowest centre would keep: tiers and
+    // stacked boxes keep their spacing
+    const lift = tree ? Math.min(...spec.blobs.map((b) => b.c[1])) * spec.scale * (1 - size) * TREE_HEIGHT_KEEP : 0
     return {
         ...spec,
         leafSize: spec.leafSize * k,
-        poleTo: spec.poleTo && spec.poleTo * k,
-        blobs: spec.blobs.map((b) => ({ ...b, c: b.c.map((v) => v * k), r: b.r.map((v) => v * k) })),
+        poleTo: spec.poleTo && spec.poleTo * k + lift,
+        blobs: spec.blobs.map((b) => ({ ...b, c: [b.c[0] * k, b.c[1] * k + lift, b.c[2] * k], r: b.r.map((v) => v * k) })),
         trunk: spec.trunk && { ...spec.trunk, radius: spec.trunk.radius * k, bend: (spec.trunk.bend ?? 0.2) * k, lean: (spec.trunk.lean ?? 0) * k },
         fruit: spec.fruit && { ...spec.fruit, size: spec.fruit.size * k },
     }
@@ -342,10 +372,21 @@ function scaled(spec) {
 export function buildShape(name, seed, lod) {
     const spec = scaled(SHAPES[name])
     const rand = rng(seed * 7919 + 13)
+    const size = spec.kind === 'tree' ? TREE_SIZE : BUSH_SIZE
+    // Crown bounds (vertical cylinder): chunk bounds and the see-through test.
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity
+    for (const b of spec.blobs) {
+        const h = Math.max(b.r[0], b.r[2]) * (b.type === 'heart' ? 1.2 : 1)
+        const dy = b.r[1] * (b.type === 'heart' ? 1.25 : 1)
+        x0 = Math.min(x0, b.c[0] - h); x1 = Math.max(x1, b.c[0] + h)
+        z0 = Math.min(z0, b.c[2] - h); z1 = Math.max(z1, b.c[2] + h)
+        y0 = Math.min(y0, b.c[1] - (b.type === 'cone' ? 0 : dy)); y1 = Math.max(y1, b.c[1] + dy)
+    }
     return {
         name,
         kind: spec.kind,
-        leaves: scatterLeaves(spec, rand, lod.density),
+        crown: { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, y0, y1 },
+        leaves: scatterLeaves(spec, rand, lod.density * size ** LEAF_COUNT_EXP),
         fruit: scatterFruit(spec, rand),
         trunk: buildTrunk(spec, rand, lod),
         proxy: spec.blobs.map((b) => ({ type: b.type, c: b.c, r: b.r, rotY: b.rotY ?? 0 })),

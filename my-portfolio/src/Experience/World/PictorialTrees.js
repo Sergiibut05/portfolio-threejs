@@ -4,9 +4,10 @@ import {
     normalize, cameraViewMatrix, cameraPosition, positionGeometry, positionLocal, positionWorld, normalLocal,
     screenUV, screenSize, mx_noise_float, step, sin, cos, color, fract,
 } from 'three/tsl'
+import { screenCoordinate } from 'three/tsl'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import Experience from '../Experience.js'
-import { RAMPS, RAMP_NAMES, SHAPES, buildShape, treeLod, rng } from './scene/TreeShapes.js'
+import { RAMPS, RAMP_NAMES, SHAPES, buildShape, treeLod, rng, TREE_SIZE, BUSH_SIZE } from './scene/TreeShapes.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { propSunDirection } from './scene/StylizedPropMaterial.js'
 import { dayNightLitTint } from './DayNight.js'
@@ -18,10 +19,11 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
  * PictorialTrees — the island's trees and bushes, after arbol_pictorico.blend.
  *
  * Every tree stands where the Blender references put the old ones (same
- * positions, headings, colliders and blob shadows); what changed is what
- * stands there. The zone the old type marked picks a family of shapes and one
- * colour ramp each (see ZONES), in groves: neighbours tend to share a shape.
- * Bushes are new: a few next to the trees, never on dirt or sand.
+ * positions and headings; trunk colliders and blob shadows sized to the new
+ * trees, see TREE_SIZE); what changed is what stands there. The zone the old
+ * type marked picks a family of shapes and one colour ramp each (see ZONES),
+ * in groves: neighbours tend to share a shape. Bushes are new: a few next to
+ * the trees, never on dirt or sand, and without colliders.
  *
  * Cost, per CHUNK of the island (a 48 m square), whatever the number of
  * shapes in it:
@@ -41,7 +43,11 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
 
 const CHUNK = 48
 const VARIANTS = 3
-const SEE_THROUGH_OFFSET_Y = -0.04
+// See-through (see _buildMaterials / _updateSeeThrough)
+const SEE_RADIUS = 1.0       // m around the character's body centre
+const SEE_IN = 0.12          // s, time constant opening the hole
+const SEE_OUT = 0.3          // s, closing it
+const _seeP = new THREE.Vector3(), _seeD = new THREE.Vector3(), _seeF = new THREE.Vector3()
 
 // Which shapes grow where: [shape, ramp, weight]. The zones are the old tree
 // types (Normal = green woods, Abedul = the autumn side, Old = 5 specials).
@@ -115,13 +121,16 @@ export default class PictorialTrees {
             leafGain: uniform(1.3),   // albedo scale after the ramp (Lambert takes ~1/π of it back)
             windStrength: uniform(0.03),
             shadowOffset: uniform(1.4),
-            seeThroughPosition: uniform(new THREE.Vector2(0.5, 0.5 + SEE_THROUGH_OFFSET_Y)),
-            seeThroughEdgeMin: uniform(0.11),
-            seeThroughEdgeMax: uniform(0.57),
-            characterCameraDistance: uniform(8),
-            seeThroughFloor: uniform(0.3),
+            // See-through: where the character is on screen (screenUV), the
+            // hole's radius (screen heights), how open it is (0..1, eased),
+            // and his depth along the view.
+            seeCenter: uniform(new THREE.Vector2(0.5, 0.5)),
+            seeRadius: uniform(0.15),
+            seeAmount: uniform(0),
+            seeDepth: uniform(8),
+            seeForward: uniform(new THREE.Vector3(0, 0, -1)),
         }
-        this.seeThroughMultiplier = 0.5
+        this.seeThroughMultiplier = 1
 
         this._templates = new Map()
         this.chunks = new Map()
@@ -136,8 +145,8 @@ export default class PictorialTrees {
         // What World and Camera expect of `world.trees`: references (blob
         // shadows), colliders (ground rays, orbit camera) and update().
         this.groups = [
-            { name: 'Árboles', references: this.treeRefs, colliders: this.treeColliders, shadowRadius: 1.05, update: () => this.update() },
-            { name: 'Arbustos', references: this.bushRefs, colliders: this.bushColliders, shadowRadius: 0.62, update: () => {} },
+            { name: 'Árboles', references: this.treeRefs, colliders: this.treeColliders, shadowRadius: 1.05 * TREE_SIZE, update: () => this.update() },
+            { name: 'Arbustos', references: this.bushRefs, colliders: this.bushColliders, shadowRadius: 0.62 * BUSH_SIZE, update: () => {} },
         ]
 
         // A quality switch rebuilds the leaves and trunks at the new density
@@ -208,7 +217,12 @@ export default class PictorialTrees {
             L.n.push(l.n[0] * cs + l.n[2] * sn, l.n[1], -l.n[0] * sn + l.n[2] * cs)
             L.roll.push(l.roll, rampRow, tone)
         }
-        const r = (t.kind === 'tree' ? 1.6 : 0.7) * scale
+        // Crown cylinder in the world: chunk bounds and the see-through test.
+        const K = t.crown
+        const kx = pos.x + (K.x * cs + K.z * sn) * scale, kz = pos.z + (-K.x * sn + K.z * cs) * scale
+        const kr = K.r * scale
+        this._crowns.push({ x: kx, z: kz, r: kr, y0: pos.y + K.y0 * scale, y1: pos.y + K.y1 * scale })
+        const r = Math.max(kr + Math.hypot(kx - pos.x, kz - pos.z), 0.6 * scale) + 0.1
         c.min.min({ x: pos.x - r, y: pos.y - 0.2, z: pos.z - r })
         c.max.max({ x: pos.x + r, y: pos.y + t.top * scale + 0.3, z: pos.z + r })
 
@@ -238,6 +252,7 @@ export default class PictorialTrees {
 
     _placeTrees(zones) {
         this.treeRefs = []
+        this._crowns = []
         this._treeSpots = []
         const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _f = new THREE.Vector3()
         for (const [zone, refs] of Object.entries(zones)) {
@@ -264,20 +279,20 @@ export default class PictorialTrees {
     _placeBushes(zones, isDirtAt) {
         this.bushRefs = []
         const spots = this._treeSpots
-        const taken = spots.map((s) => ({ x: s.x, z: s.z, r: 1.25 }))
+        const taken = spots.map((s) => ({ x: s.x, z: s.z, r: 1.25 * TREE_SIZE }))
         const rand = rng(4242)
         for (const s of spots) {
             const list = BUSHES[s.zone]
             if (!list || rand() > BUSH_CHANCE) continue
             for (let attempt = 0; attempt < 4; attempt++) {
-                const a = rand() * Math.PI * 2, d = 1.7 + rand() * 0.9
+                const a = rand() * Math.PI * 2, d = (1.7 + rand() * 0.9) * TREE_SIZE
                 const x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d
                 if (isDirtAt?.(x, z)) continue
-                if (taken.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + 0.7) ** 2)) continue
+                if (taken.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + 0.7 * BUSH_SIZE) ** 2)) continue
                 const [shape, ramp] = pickWeighted(list, rand())
                 const pos = new THREE.Vector3(x, s.y - 0.06, z)
                 this._add(shape, ramp, pos, rand() * Math.PI * 2, 0.9 + rand() * 0.25, Math.floor(rand() * 1e6))
-                taken.push({ x, z, r: 0.6 })
+                taken.push({ x, z, r: 0.6 * BUSH_SIZE })
                 const ref = new THREE.Object3D()
                 ref.position.copy(pos)
                 ref.updateMatrixWorld(true)
@@ -338,15 +353,25 @@ export default class PictorialTrees {
         const leafUv = positionGeometry.xy.add(0.5)
         const auv = vec2(leafUv.x.add(mod(cell, 6)).div(6), leafUv.y.add(floor(cell.div(6))).div(4))
         const stroke = smoothstep(0.4, 0.6, texture(atlas, auv).r)
-        // See-through: around the screen centre, only where the leaves stand
-        // well in front of the character (same rule as the old foliage). Cards
-        // drop out one by one, by their own random, so the crown thins out
-        // instead of getting a hole with a hard edge.
-        const toChar = screenUV.sub(U.seeThroughPosition).mul(vec2(screenSize.x.div(screenSize.y), 1))
-        const fade = smoothstep(U.seeThroughEdgeMin, U.seeThroughEdgeMax, toChar.length())
-        const isOccluder = step(1.0, U.characterCameraDistance.sub(positionWorld.sub(cameraPosition).length()))
-        const keep = step(fract(data.x.mul(7.13)), max(fade, U.seeThroughFloor))
-        m.opacityNode = stroke.mul(mix(float(1), keep, isOccluder))
+        // See-through: a round window on the character, cut only in the
+        // leaves standing in front of him. Whole crown in front -> its strokes
+        // inside the circle go; the rim is a 4×4 ordered dither (the Animal
+        // Crossing camera fade), so the edge is soft without blending. Each
+        // stroke nudges the radius by its own random so the rim follows the
+        // brushwork instead of a compass line. Depth is the stroke's CENTRE,
+        // so a card is never split by the test, and it ramps over ~0.8 m:
+        // nothing pops as the camera swings. seeAmount eases the window in
+        // and out (see _updateSeeThrough), and is 0 while no crown is in the
+        // way, so the trees are left alone.
+        const toChar = screenUV.sub(U.seeCenter).mul(vec2(screenSize.x.div(screenSize.y), 1))
+        const rim = toChar.length().div(U.seeRadius.mul(U.seeAmount.mul(0.35).add(0.65)))
+            .add(data.x.sub(0.5).mul(0.16))
+        const inFront = smoothstep(0.25, 1.05, U.seeDepth.sub(dot(center.sub(cameraPosition), U.seeForward)))
+        const cut = float(1).sub(smoothstep(0.7, 1.0, rim)).mul(inFront).mul(U.seeAmount)
+        const px = floor(screenCoordinate.xy)
+        const b2 = (q) => q.x.mul(2).add(q.y.mul(3)).sub(q.x.mul(q.y).mul(4))
+        const bayer = b2(mod(px, 2)).mul(4).add(b2(mod(floor(px.mul(0.5)), 2))).add(0.5).div(16)
+        m.opacityNode = stroke.mul(step(cut, bayer))
         m.alphaTest = 0.5
         applyDefaultLighting(m)
         // Cards and screen-space AO do not mix (see aoMask.js).
@@ -507,19 +532,75 @@ export default class PictorialTrees {
                 rigidBody)
             out.push({ rigidBody, collider })
         }
-        for (const ref of this.treeRefs) make(ref, 2.5, 0.18, this.treeColliders)
-        for (const ref of this.bushRefs) make(ref, 0.4, 0.42, this.bushColliders)
+        // Trunks only (a cylinder up to about the crown's top). Bushes have
+        // none: the character walks through them, like through tall grass.
+        for (const ref of this.treeRefs) make(ref, 2.5 * TREE_SIZE, 0.18 * TREE_SIZE, this.treeColliders)
     }
 
     update() {
         const U = this.uniforms
         U.time.value = this.time.elapsed * 0.001
+        this._updateSeeThrough()
+    }
+
+    /**
+     * Where the window goes and whether it is open. The window itself is cut
+     * in the leaf shader; here: the character's body centre on screen, the
+     * radius SEE_RADIUS projects to at his depth, and seeAmount, eased toward
+     * 1 while some crown actually stands between the lens and him (the
+     * segment lens → body, sampled, against each crown's cylinder grown by
+     * the window's radius) and toward 0 otherwise.
+     */
+    _updateSeeThrough() {
+        const U = this.uniforms
         const character = this.experience.world.character
         const camera = this.experience.camera.instance
-        const camDist = character ? camera.position.distanceTo(character.position) : 8
-        U.characterCameraDistance.value = camDist
-        U.seeThroughEdgeMin.value = 3 / camDist * this.seeThroughMultiplier
-        U.seeThroughEdgeMax.value = 15 / camDist * this.seeThroughMultiplier
+        if (!character || !camera) { U.seeAmount.value = 0; return }
+
+        const P = _seeP.copy(character.position)
+        P.y += 0.05
+        camera.getWorldDirection(_seeF)
+        const eye = camera.position
+        const depth = _seeD.copy(P).sub(eye).dot(_seeF)
+        U.seeForward.value.copy(_seeF)
+        U.seeDepth.value = depth
+
+        let target = 0
+        if (depth > 0.3) {
+            const v = _seeD.copy(P).project(camera)
+            U.seeCenter.value.set((v.x + 1) * 0.5, (1 - v.y) * 0.5)
+            const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) / (camera.zoom || 1)
+            U.seeRadius.value = SEE_RADIUS * this.seeThroughMultiplier / (2 * depth * tanHalf)
+            target = this._crownBetween(eye, P) ? 1 : 0
+        }
+        const dt = Math.min(this.time.delta * 0.001, 0.1)
+        const tau = target > U.seeAmount.value ? SEE_IN : SEE_OUT
+        U.seeAmount.value += (target - U.seeAmount.value) * (1 - Math.exp(-dt / tau))
+        if (U.seeAmount.value < 0.002) U.seeAmount.value = 0
+    }
+
+    /** Does any crown cross the segment eye → p (grown by the window)? */
+    _crownBetween(eye, p) {
+        const dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z
+        const a = dx * dx + dz * dz
+        if (a < 1e-6) return false
+        // stop short of him: a crown he stands under is not in the way
+        const tMax = Math.max(0, 1 - 0.35 / Math.sqrt(a + dy * dy))
+        const grow = SEE_RADIUS * 0.6
+        for (const c of this._crowns) {
+            // where the segment (in xz) runs inside the crown's grown circle
+            const ox = eye.x - c.x, oz = eye.z - c.z, R = c.r + grow
+            const b = ox * dx + oz * dz, cc = ox * ox + oz * oz - R * R
+            const disc = b * b - a * cc
+            if (disc <= 0) continue
+            const sq = Math.sqrt(disc)
+            const t0 = Math.max(0, (-b - sq) / a), t1 = Math.min(tMax, (-b + sq) / a)
+            if (t0 >= t1) continue
+            // and its height there, against the crown's (± the window)
+            const ya = eye.y + dy * t0, yb = eye.y + dy * t1
+            if (Math.max(ya, yb) > c.y0 - grow && Math.min(ya, yb) < c.y1 + grow) return true
+        }
+        return false
     }
 
     _setDebug() {
@@ -530,7 +611,7 @@ export default class PictorialTrees {
         f.add(U.leafGain, 'value', 0.5, 1.6, 0.01).name('Brillo hojas')
         f.add(U.windStrength, 'value', 0, 0.1, 0.001).name('Viento')
         f.add(U.shadowOffset, 'value', 0, 2, 0.01).name('Desfase sombra')
-        f.add(this, 'seeThroughMultiplier', 0, 2, 0.01).name('Ver a través')
+        f.add(this, 'seeThroughMultiplier', 0, 2, 0.01).name('Ver a través (radio)')
     }
 
     dispose() {
