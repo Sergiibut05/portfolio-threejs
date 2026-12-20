@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
-import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
+import { createStylizedPropNodeMaterial, propMaterialMap } from './scene/StylizedPropMaterial.js'
 
 /**
  * Simulated frisbee flight — Wii Sports Resort style.
@@ -76,7 +76,7 @@ export default class FrisbeeFlightController {
             // so the disc actually shows its texture.
             const old = child.material
             child.material = createStylizedPropNodeMaterial({
-                map: tex || old?.map || null,
+                map: tex || propMaterialMap(old),
                 color: 0xffffff
             })
             child.castShadow = true

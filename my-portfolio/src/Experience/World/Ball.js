@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { positionLocal, mix, smoothstep, vec3, float, max } from 'three/tsl'
+import { positionGeometry, mix, smoothstep, vec3, float, max } from 'three/tsl'
 import Experience from '../Experience.js'
 import { seatOwnsInteract } from './seated.js'
 import { dayNightLitTint } from './DayNight.js'
-import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
+import { createStylizedPropNodeMaterial, propMaterialMap } from './scene/StylizedPropMaterial.js'
 import { addBloomMesh } from '../Renderer.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
@@ -68,7 +68,8 @@ export default class Ball {
             [1, PHI, 0], [1, -PHI, 0], [-1, PHI, 0], [-1, -PHI, 0],
             [PHI, 0, 1], [-PHI, 0, 1], [PHI, 0, -1], [-PHI, 0, -1]
         ]
-        const n = positionLocal.normalize()
+        // positionGeometry: positionLocal arrives already lowered by the curve (CurvedWorld).
+        const n = positionGeometry.normalize()
         let field = float(-1.0)
         for (const [x, y, z] of raw) {
             const len = Math.hypot(x, y, z)
@@ -254,7 +255,9 @@ export default class Ball {
         geo.scale(1 / r, 1 / r, 1 / r)           // unit sphere → RADIUS drives the size
         geo.computeBoundingSphere()
 
-        const map = src.material?.map || null
+        // The same GLB is the beach rally's football (BeachBallVariants), which
+        // may already have re-materialed it: propMaterialMap finds it either way.
+        const map = propMaterialMap(src.material)
         this.mesh.geometry?.dispose()
         this.mesh.material?.dispose()
         this.mesh.geometry = geo

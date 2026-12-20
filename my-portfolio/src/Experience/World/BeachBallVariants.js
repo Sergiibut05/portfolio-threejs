@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { Fn, vec3, vec4, uv, float, mix, smoothstep, sin, abs, fract } from 'three/tsl'
 import Experience from '../Experience.js'
 import { t } from '../Utils/gameText.js'
-import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
+import { createStylizedPropNodeMaterial, propMaterialMap } from './scene/StylizedPropMaterial.js'
 import { addBloomMesh } from '../Renderer.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 
@@ -64,7 +64,9 @@ export default class BeachBallVariants {
         this._restScale = beachMesh.scale.clone()
 
         // ── playa: give the existing ball a moulded-plastic sheen ──
-        const beachMap = beachMesh.material?.map || null
+        // StaticPiece has already swapped in a stylized material, which keeps
+        // its texture off `material.map`: read it with propMaterialMap.
+        const beachMap = propMaterialMap(beachMesh.material)
         beachMesh.material?.dispose?.()
         beachMesh.material = createStylizedPropNodeMaterial({
             map: beachMap, gloss: 0.85, shininess: 34
@@ -79,7 +81,7 @@ export default class BeachBallVariants {
             const mesh = _firstMesh(root)
             if (mesh) {
                 mesh.geometry.computeBoundingSphere()
-                const map = mesh.material?.map || null
+                const map = propMaterialMap(mesh.material)
                 mesh.material?.dispose?.()
                 mesh.material = createStylizedPropNodeMaterial({
                     map, gloss: 0.35, shininess: 22

@@ -361,7 +361,10 @@ export default class PictorialTrees {
         // ── Bark: the blend's Corteza ramp on noise, lit like everything else ──
         const b = new THREE.MeshLambertNodeMaterial()
         b.name = 'PictorialBark'
-        const n = mx_noise_float(positionLocal.mul(vec3(9, 1.5, 9))).mul(0.5).add(0.5)
+        // positionGeometry, not positionLocal: CurvedWorld lowers positionLocal
+        // by the drop around the PLAYER, and that varying reaches the fragment
+        // stage, so the noise slid up and down the trunk as they walked.
+        const n = mx_noise_float(positionGeometry.mul(vec3(9, 1.5, 9))).mul(0.5).add(0.5)
         const bf = n.sub(0.5).mul(0.8).add(0.62).add(attribute('hebra', 'float').sub(0.5).mul(0.12))
         let bc = color(BARK[0])
         ;[0.4, 0.62, 0.86].forEach((p, i) => { bc = mix(bc, color(BARK[i + 1]), step(p, bf)) })

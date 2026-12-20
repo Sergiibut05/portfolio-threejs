@@ -69,6 +69,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - Material que NO debe curvarse (cielo, fondos lejanos): `material.flatWorld = true`.
 - Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
 - La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m).
+- En el fragment shader, `positionLocal` llega YA curvado (depende de dónde está el jugador): un patrón procedural que lo use se desliza al andar. Usar `positionGeometry` (corteza de los árboles, balón).
 - CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
 - Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.
@@ -89,7 +90,7 @@ Rig Mixamo (`human-walk-meshopt.glb`): solo los huesos `mixamorig*` tienen pesos
 
 - **Idle** = `happy` derivado al cargar (`World/CharacterClips.js`): movimiento ×0,5 alrededor de su pose media y cabeza nivelada a −2°. `happy` mira ~20° hacia arriba: desde una cámara baja parece mirar al cielo.
 - **Tarareo** (`musicNotes.isSinging`): el idle cede a `happy` original + `happy` con la cabeza nivelada, mezclados por la elevación de la cámara sobre la cabeza (≥25° original, ≤5° nivelada). Son capas de la acción idle (`_idleLayers`, `_crossFade`): entran y salen con ella y sus `.weight` suman 1.
-- **Sentado en el suelo** tras `groundSitAfter` s quieto: `static/models/human/sit-ground.json` (`AnimationClip.toJSON`, 15 fps, 5 KB gzip), horneado de "Sit Ground Idle" de Mesh2Motion (Quaternius, CC0): retarget por rotaciones de mundo, IK de brazos con las manos sobre los muslos (los brazos no llegan al suelo), menos inclinación atrás, cabeza a 0°, movimiento ×1,6.
+- **Sentado en el suelo** tras `groundSitAfter` s quieto: `static/models/human/sit-ground.json` (`AnimationClip.toJSON`, 15 fps, 5 KB gzip), horneado de "Sit Ground Idle" de Mesh2Motion (Quaternius, CC0): retarget por rotaciones de mundo, recostado 25° más atrás que el original, IK de brazos rectos hacia el suelo justo detrás de la cadera (más atrás no llegan: brazos cortos), manos planas, cabeza a 0°, movimiento ×1,6. Las manos sobre los muslos se probaron y quedaban como puños pegados a la cadera.
 - Un clip derivado o importado debe conservar `mixamorigHips.position` **en el marco de los clips** (y ≈ 0,3 de pie): el bind pose del skin vive en otra escala (mide 2,0 de alto frente a 1,13) y `skeleton.pose()` no devuelve la pose de reposo de los clips. Una pista que falta hace que el mixer mezcle hacia el estado del nodo: salto en cada crossfade.
 
 ## Optimización para Rendimiento

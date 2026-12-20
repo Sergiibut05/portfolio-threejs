@@ -47,6 +47,19 @@ export function setPropShadowLight(sunLight) {
     propLightsNode.setLights(sunLight ? [sunLight] : [])
 }
 
+/**
+ * The base texture of any material: `map` for glTF/three materials, and the
+ * one a createStylizedPropNodeMaterial samples in its outputNode (which keeps
+ * `material.map` null on purpose, see below). Use this, never `material.map`,
+ * when re-materialing a mesh that may already carry a stylized prop material.
+ */
+export function propMaterialMap(material) {
+    return material?.map || (material && propMaps.get(material)) || null
+}
+// A WeakMap, not userData: Material.copy/toJSON stringify userData, and a
+// texture in there would be serialised image and all.
+const propMaps = new WeakMap()
+
 function toThreeColor(c) {
     if (c instanceof THREE.Color) return c.clone()
     return new THREE.Color(c ?? 0xffffff)
@@ -113,6 +126,13 @@ export function createStylizedPropNodeMaterial(options = {}) {
     // texture fetch per shadow-map fragment for props whose atlas has no
     // useful alpha -- and with alphaTest at 0 it never discarded anything
     // anyway. Cutouts say what they want explicitly, with maskShadowNode below.
+    //
+    // The texture is still recorded (propMaps), though: code that re-materials
+    // a mesh reads the map off whatever material it finds there, and if that is
+    // already one of these (a StaticPiece prop, a GLB shared by two systems)
+    // `material.map` is null and the texture silently disappears. The beach
+    // ball lost its panels exactly like that. Read it with propMaterialMap().
+    if (map) propMaps.set(material, map)
     material.lightsNode = propLightsNode
     material.userData.uTint = tintRgb
     if (useCutout) {

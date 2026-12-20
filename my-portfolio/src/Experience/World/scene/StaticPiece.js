@@ -8,7 +8,7 @@
 import * as THREE from 'three'
 import Experience from '../../Experience.js'
 import { applyAtlasMaterial, mergeStaticMeshes } from './SceneUtils.js'
-import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
+import { createStylizedPropNodeMaterial, propMaterialMap } from './StylizedPropMaterial.js'
 
 export default class StaticPiece {
     constructor(name, gltf, options = {}) {
@@ -86,7 +86,7 @@ export default class StaticPiece {
             }
 
             const old = child.material
-            const ownMap = old?.map
+            const ownMap = propMaterialMap(old)
 
             if (sharedAtlas && (!preserveOwnMaps || !ownMap)) {
                 child.material = sharedAtlas
