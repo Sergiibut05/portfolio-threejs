@@ -331,7 +331,7 @@ export default class World {
                 otono: this._jsonToRefs(res.abedulTreeReferences),
                 especial: this._jsonToRefs(res.oldTreeReferences),
             },
-            isDirtAt: (x, z) => this.isDirtAt(x, z),
+            extra: res.extraTreeSpots,
         })
         this.trees = this.pictorialTrees.groups
         this.experience.loadSpy?.mark(`    mundo: ${JSON.stringify(this.pictorialTrees.stats)}`)

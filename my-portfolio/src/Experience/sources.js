@@ -560,6 +560,14 @@ const allSources = [
         name: 'oldTreeReferences',
         type: 'json',
         path: '/models/trees/Old-tree/old-tree-references.json'
+    },
+    {
+        // Trees added in groves, a back row outside the north wall and the
+        // bushes (tools: placed and checked against colliders, paths and
+        // water once, see PictorialTrees._placeExtra)
+        name: 'extraTreeSpots',
+        type: 'json',
+        path: '/models/trees/extra-tree-spots.json'
     }
 ]
 

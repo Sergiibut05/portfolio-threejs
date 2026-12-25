@@ -12,7 +12,8 @@
  * A SHAPE is built once per variant, in its own local space (origin at the
  * foot of the trunk), and every tree of that shape reuses it, turned by the
  * tree's own heading. Output per variant:
- *   leaves:  [{ p:[x,y,z], n:[x,y,z], rnd, centro, abajo, size, roll }]
+ *   leaves:  [{ p:[x,y,z], n:[x,y,z], rnd, centro, abajo, alto, size, roll }]
+ *            (abajo: within its own blob; alto: 0 crown bottom → 1 crown top)
  *   trunk:   { pos:[], nor:[], hebra:[], idx:[] }   (empty for bushes)
  *   proxy:   [{ type, c, r, rotY }]                  crown volumes, for shadows
  *   fruit:   [{ p:[x,y,z], r }]
@@ -31,8 +32,7 @@ import * as THREE from 'three'
 export const RAMPS = {
     hoja:    [[0.155, '#387606'], [0.30, '#508506'], [0.47, '#6a9801'], [0.60, '#83a80a'], [0.90, '#9cb706']],
     seto:    [[0.155, '#027423'], [0.30, '#18861a'], [0.47, '#3f9928'], [0.60, '#5ba933'], [0.90, '#74b93e']],
-    pino:    [[0.155, '#017152'], [0.30, '#048452'], [0.47, '#169b4a'], [0.60, '#50aa48'], [0.90, '#77b847']],
-    menta:   [[0.155, '#027756'], [0.30, '#078961'], [0.47, '#2f9d70'], [0.60, '#48ae7e'], [0.90, '#5fbf8b']],
+    pino:    [[0.155, '#0b6a2e'], [0.30, '#147d33'], [0.47, '#2a9139'], [0.60, '#55a540'], [0.90, '#79b647']],
     naranja: [[0.155, '#984e01'], [0.30, '#ab5e05'], [0.47, '#c27006'], [0.60, '#d68107'], [0.90, '#e99205']],
     dorado:  [[0.155, '#956303'], [0.30, '#a67503'], [0.47, '#b88a0a'], [0.60, '#c79d08'], [0.90, '#d5b107']],
     rosa:    [[0.155, '#aa3b66'], [0.30, '#bc4d79'], [0.47, '#d1618f'], [0.60, '#e372a4'], [0.90, '#f583b8']],
@@ -122,14 +122,31 @@ function sampleBlob(b, rand, shell) {
     }
 }
 
+/**
+ * Is p buried inside another blob of the crown? Clumped crowns overlap their
+ * balls, and a stroke under a neighbour's shell is never seen: it is drawn
+ * again elsewhere instead.
+ */
+function buried(spec, bi, p) {
+    for (let j = 0; j < spec.blobs.length; j++) {
+        const o = spec.blobs[j]
+        if (j === bi || o.type) continue
+        const x = (p[0] - o.c[0]) / o.r[0], y = (p[1] - o.c[1]) / o.r[1], z = (p[2] - o.c[2]) / o.r[2]
+        if (x * x + y * y + z * z < 0.92 * 0.92) return true
+    }
+    return false
+}
+
 function scatterLeaves(spec, rand, density) {
     const out = []
     const vols = spec.blobs.map(blobArea)
+    const bottom = Math.min(...spec.blobs.map((b) => b.c[1] - (b.type === 'cone' ? 0 : b.r[1])))
+    const top = Math.max(...spec.blobs.map((b) => b.c[1] + b.r[1]))
     const total = vols.reduce((a, v) => a + v, 0)
     const shell = spec.shell ?? 0.55
     const count = Math.round(spec.leaves * density)
     const size = spec.leafSize / Math.sqrt(density) // fewer leaves, same cover
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, tries = 0; i < count && tries < count * 4; tries++) {
         let pick = rand() * total, bi = 0
         while (pick > vols[bi] && bi < vols.length - 1) pick -= vols[bi++]
         const b = spec.blobs[bi]
@@ -139,11 +156,15 @@ function scatterLeaves(spec, rand, density) {
             s.p = s.p.map((v, k) => v * Math.max(0.5, 1 - ins / b.r[k]))
         }
         const p = rotY(s.p, b.rotY ?? 0), n0 = rotY(s.n, b.rotY ?? 0)
+        const wp = [b.c[0] + p[0], b.c[1] + p[1], b.c[2] + p[2]]
+        if (spec.blobs.length > 1 && buried(spec, bi, wp)) continue
+        i++
         const nl = Math.hypot(...n0), j = spec.jitter ?? 0.3
         out.push({
-            p: [b.c[0] + p[0], b.c[1] + p[1], b.c[2] + p[2]],
+            p: wp,
             n: n0.map((v) => v / nl + (rand() - 0.5) * j),
             rnd: rand(), centro: s.centro, abajo: s.abajo,
+            alto: Math.min(1, Math.max(0, (wp[1] - bottom) / (top - bottom))),
             size: size * (0.75 + rand() * 0.5), roll: rand() * Math.PI * 2,
         })
     }
@@ -277,12 +298,13 @@ const B = (o) => ({ scale: 0.8, kind: 'bush', ...o })
  * Island size of the plants, relative to the catalogue (compared at 1, 0.8,
  * 0.7 and 0.6 in the woods). At 1 the trees stood ~3 m, nearly three times
  * the character, with 2.2 m crowns: the woods read as a wall of leaves. At
- * 0.7 each tree reads on its own, about twice his height, with sky between
- * the crowns; at 0.6 the crowns came down onto his head. Everything scales
+ * 0.7 each tree read on its own but the island looked bare next to the old
+ * blob trees; at 0.6 the crowns came down onto his head. Now 0.8 for trees
+ * whose round crowns are wider clumps (see SHAPES), planted in groves. Everything scales
  * with it -- crowns, trunks, strokes, fruit, chunk bounds, colliders and blob
  * shadows (PictorialTrees).
  */
-export const TREE_SIZE = 0.7
+export const TREE_SIZE = 0.8
 export const BUSH_SIZE = 0.7
 /**
  * Heights shrink a little less than widths (trees only): the trunk keeps some
@@ -298,18 +320,33 @@ const TREE_HEIGHT_KEEP = 0.3
  */
 const LEAF_COUNT_EXP = 1
 
+/** n round clumps of radii r on a circle of radius R at height y. */
+const ring = (R, y, r, n, a0) => Array.from({ length: n }, (_, i) => {
+    const a = a0 + (i / n) * Math.PI * 2
+    return { c: [Math.cos(a) * R, y, Math.sin(a) * R], r }
+})
+
 export const SHAPES = {
     // Crowns sit LOW and wide on a short trunk (bottom ~1 m, about the
     // character's head) and are covered by few BIG strokes: ~0.4 m cards,
     // ~1.8 card-areas of stroke per m² of crown surface (the old foliage's
     // cover). With half that, as before, every face was a sieve: the sky
     // showed through the columns and the crown read as loose confetti.
-    bola: T({ leaves: 420, leafSize: 0.58, shell: 0.78, jitter: 0.2,
-        blobs: [{ c: [0, 2.85, 0], r: [1.5, 1.38, 1.5] }],
-        trunk: { strands: 3, radius: 0.16, twist: 0.8, bend: 0.12, lean: 0.08 } }),
-    frutal: T({ leaves: 445, leafSize: 0.58, shell: 0.78, jitter: 0.2,
-        blobs: [{ c: [0, 2.7, 0], r: [1.65, 1.3, 1.6] }], fruit: { count: 9, size: 0.13 },
-        trunk: { strands: 3, radius: 0.17, twist: 0.6, bend: 0.25, lean: 0.12 } }),
+    //
+    // Round crowns are CLUMPS, not one ball: a core with three lower balls
+    // round it (and a top one on bola). Each ball lights as its own mass --
+    // a lit top-side and a shaded underside -- which is what made the old
+    // blob trees read as volume from afar, and the crown comes out wider and
+    // with a bumpy outline. Strokes buried under a neighbour are re-drawn on
+    // the outside (see buried()); counts keep the strokes per m² of the
+    // single balls they replace.
+    bola: T({ leaves: 545, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+        blobs: [{ c: [0, 2.95, 0], r: [1.45, 1.2, 1.45] }, ...ring(1.05, 2.55, [0.95, 0.85, 0.95], 3, 0.4),
+                { c: [0.25, 3.85, -0.2], r: [0.85, 0.72, 0.85], noTrunk: true }],
+        trunk: { strands: 3, radius: 0.17, twist: 0.8, bend: 0.12, lean: 0.08 } }),
+    frutal: T({ leaves: 505, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+        blobs: [{ c: [0, 2.75, 0], r: [1.6, 1.12, 1.55] }, ...ring(1.15, 2.45, [0.95, 0.8, 0.95], 3, 1.1)], fruit: { count: 9, size: 0.13 },
+        trunk: { strands: 3, radius: 0.18, twist: 0.6, bend: 0.25, lean: 0.12 } }),
     cubo: T({ leaves: 430, leafSize: 0.55, jitter: 0.06,
         blobs: [{ type: 'box', c: [0, 2.8, 0], r: [1.3, 1.2, 1.3], shell: 0.9, p: 10 }],
         trunk: { strands: 2, radius: 0.16, twist: 0.6, bend: 0.05 } }),
@@ -322,8 +359,8 @@ export const SHAPES = {
         blobs: [{ type: 'cyl', c: [0, 1.7, 0], r: [1.4, 0.36, 1.4], shell: 0.8, p: 4 }, { type: 'cyl', c: [0, 2.75, 0], r: [1.08, 0.33, 1.08], shell: 0.8, p: 4, noTrunk: true },
                 { type: 'cyl', c: [0, 3.7, 0], r: [0.75, 0.3, 0.75], shell: 0.8, p: 4, noTrunk: true }, { type: 'cyl', c: [0, 4.5, 0], r: [0.45, 0.27, 0.45], shell: 0.75, p: 4, noTrunk: true }],
         trunk: { strands: 2, radius: 0.15, twist: 0.3, bend: 0.03 }, poleTo: 4.3 }),
-    columna: T({ leaves: 350, leafSize: 0.53, jitter: 0.06,
-        blobs: [{ type: 'cyl', c: [0, 2.75, 0], r: [0.92, 1.6, 0.92], shell: 0.88, p: 10 }],
+    columna: T({ leaves: 390, leafSize: 0.53, jitter: 0.06,
+        blobs: [{ type: 'cyl', c: [0, 2.75, 0], r: [1.05, 1.6, 1.05], shell: 0.88, p: 10 }],
         trunk: { strands: 2, radius: 0.14, twist: 0.4, bend: 0.03 } }),
     corazon: T({ leaves: 430, leafSize: 0.46, jitter: 0.08, scale: 0.8,
         blobs: [{ type: 'heart', c: [0, 3.0, 0], r: [1.3, 1.2, 1.12], shell: 0.88 }],

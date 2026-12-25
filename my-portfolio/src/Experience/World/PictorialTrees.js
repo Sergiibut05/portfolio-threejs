@@ -20,10 +20,15 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
  *
  * Every tree stands where the Blender references put the old ones (same
  * positions and headings; trunk colliders and blob shadows sized to the new
- * trees, see TREE_SIZE); what changed is what stands there. The zone the old
- * type marked picks a family of shapes and one colour ramp each (see ZONES),
- * in groves: neighbours tend to share a shape. Bushes are new: a few next to
- * the trees, never on dirt or sand, and without colliders.
+ * trees, see TREE_SIZE), plus the spots in extra-tree-spots.json: a
+ * companion next to about half of them (groves whose crowns touch), a double
+ * row outside the north wall (the backdrop behind the house) and clusters
+ * of 1-3 bushes round the foot of the trees. Those were placed once, off
+ * line, on grass only and clear of paths, water and every collider.
+ * The colour family comes from WHERE a tree stands (zoneAt): large patches
+ * of autumn among the green woods, instead of the old types' mix, which
+ * spotted green and orange tree by tree. Within a zone, neighbours tend to
+ * share a shape (groves). Bushes have no colliders.
  *
  * Cost, per CHUNK of the island (a 48 m square), whatever the number of
  * shapes in it:
@@ -49,18 +54,24 @@ const SEE_IN = 0.12          // s, time constant opening the hole
 const SEE_OUT = 0.3          // s, closing it
 const _seeP = new THREE.Vector3(), _seeD = new THREE.Vector3(), _seeF = new THREE.Vector3()
 
-// Which shapes grow where: [shape, ramp, weight]. The zones are the old tree
-// types (Normal = green woods, Abedul = the autumn side, Old = 5 specials).
+// Which shapes grow where: [shape, ramp, weight]. Two families of colour per
+// zone at most: the teal 'menta' crowns next to yellow-green ones read as
+// plastic patches. Old = the 5 special spots (hearts).
+
 const ZONES = {
-    verde: [['bola', 'hoja', 30], ['frutal', 'hoja', 12], ['cubo', 'seto', 20], ['pagoda', 'pino', 18], ['columna', 'menta', 20]],
-    otono: [['bola', 'naranja', 28], ['cubo', 'naranja', 18], ['cubos', 'dorado', 20], ['columna', 'dorado', 16], ['pagoda', 'naranja', 18]],
+    verde: [['bola', 'hoja', 30], ['frutal', 'hoja', 12], ['cubo', 'seto', 20], ['pagoda', 'pino', 18], ['columna', 'seto', 20]],
+    otono: [['bola', 'naranja', 30], ['frutal', 'dorado', 12], ['cubo', 'naranja', 16], ['cubos', 'dorado', 14], ['columna', 'naranja', 12], ['pagoda', 'naranja', 16]],
     especial: [['corazon', 'rosa', 1]],
 }
 const BUSHES = {
-    verde: [['caja', 'seto', 3], ['barril', 'menta', 2], ['dado', 'hoja', 2], ['bolita', 'hoja', 2]],
+    verde: [['caja', 'seto', 3], ['barril', 'seto', 2], ['dado', 'hoja', 2], ['bolita', 'hoja', 2]],
     otono: [['caja', 'naranja', 3], ['barril', 'dorado', 2], ['dado', 'dorado', 2], ['bolita', 'naranja', 2]],
 }
-const BUSH_CHANCE = 0.28
+// Autumn patches: smooth value noise over the island, autumn above this.
+const AUTUMN_CELL = 17       // m, size of the noise cells
+const AUTUMN_ABOVE = 0.63    // ~40 % of the trees
+const BACKDROP_SCALE = 1.25  // the back row is only seen from afar, over the wall
+const BACKDROP_DENSITY = 0.6 // fewer, bigger strokes: it is never close
 const FRUIT_COLORS = ['#e8463c', '#f05a3a', '#d93a3f']
 const BARK = ['#4f3828', '#73523a', '#9c7655', '#d2ab80']
 
@@ -74,6 +85,20 @@ const hash2 = (x, z) => {
     const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453
     return s - Math.floor(s)
 }
+
+/** 0..1, smooth over ~AUTUMN_CELL m: two octaves of value noise. */
+function patchNoise(x, z) {
+    const oct = (cell, sx, sz) => {
+        const u = x / cell + sx, v = z / cell + sz
+        const i = Math.floor(u), j = Math.floor(v)
+        let fu = u - i, fv = v - j
+        fu = fu * fu * (3 - 2 * fu); fv = fv * fv * (3 - 2 * fv)
+        const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1)
+        return a + (b - a) * fu + (c - a) * fv + (a - b - c + d) * fu * fv
+    }
+    return oct(AUTUMN_CELL, 0.37, 0.71) * 0.72 + oct(AUTUMN_CELL * 0.45, 5.1, 2.3) * 0.28
+}
+const zoneAt = (x, z) => (patchNoise(x, z) > AUTUMN_ABOVE ? 'otono' : 'verde')
 
 function buildRampTexture() {
     const W = 128
@@ -105,9 +130,10 @@ export default class PictorialTrees {
     /**
      * @param {object} o
      * @param {{verde: THREE.Object3D[], otono: THREE.Object3D[], especial: THREE.Object3D[]}} o.zones
-     * @param {(x:number, z:number) => boolean} [o.isDirtAt]
+     * @param {{groves: number[][], backdrop: number[][], bushes: number[][]}} [o.extra]
+     *        [x, y, z, yaw] each (extra-tree-spots.json)
      */
-    constructor({ zones, isDirtAt }) {
+    constructor({ zones, extra }) {
         this.experience = new Experience()
         this.scene = this.experience.scene
         this.time = this.experience.time
@@ -121,6 +147,7 @@ export default class PictorialTrees {
             leafGain: uniform(1.3),   // albedo scale after the ramp (Lambert takes ~1/π of it back)
             windStrength: uniform(0.03),
             shadowOffset: uniform(1.4),
+            crownShade: uniform(1),   // crown-scale gradient: cool dark underside, sunlit top
             // See-through: where the character is on screen (screenUV), the
             // hole's radius (screen heights), how open it is (0..1, eased),
             // and his depth along the view.
@@ -136,8 +163,8 @@ export default class PictorialTrees {
         this.chunks = new Map()
         this.fruit = []
 
-        this._placeTrees(zones)
-        this._placeBushes(zones, isDirtAt)
+        this._placeTrees(zones, extra)
+        this._placeBushes(extra)
         this._buildMaterials()
         this._buildMeshes()
         this._buildColliders()
@@ -151,7 +178,7 @@ export default class PictorialTrees {
 
         // A quality switch rebuilds the leaves and trunks at the new density
         // (positions, colliders and blob shadows stay as they are).
-        this._args = { zones, isDirtAt }
+        this._args = { zones, extra }
         this.experience.quality?.on?.('change', () => this._rebuildForQuality())
 
         if (this.debug.active) this._setDebug()
@@ -167,17 +194,18 @@ export default class PictorialTrees {
         this.chunks.clear()
         this.fruit = []
         // Same seeds, same places: only the detail changes.
-        this._placeTrees(this._args.zones)
-        this._placeBushes(this._args.zones, this._args.isDirtAt)
+        this._placeTrees(this._args.zones, this._args.extra)
+        this._placeBushes(this._args.extra)
         this._buildMeshes()
         ;[this.treeRefs, this.bushRefs] = keep
     }
 
-    _template(shape, variant) {
-        const key = `${shape}:${variant}`
+    _template(shape, variant, far = false) {
+        const key = `${shape}:${variant}${far ? ':far' : ''}`
         let t = this._templates.get(key)
         if (!t) {
-            t = buildShape(shape, variant + 1 + Object.keys(SHAPES).indexOf(shape) * 17, this.lod)
+            const lod = far ? { ...this.lod, density: this.lod.density * BACKDROP_DENSITY } : this.lod
+            t = buildShape(shape, variant + 1 + Object.keys(SHAPES).indexOf(shape) * 17, lod)
             this._templates.set(key, t)
         }
         return t
@@ -189,7 +217,7 @@ export default class PictorialTrees {
         if (!c) {
             c = {
                 key,
-                leaves: { center: [], data: [], n: [], roll: [] },
+                leaves: { center: [], data: [], n: [], roll: [] },  // roll: roll, ramp row, tone, alto
                 trunk: { pos: [], nor: [], hebra: [], idx: [] },
                 proxies: [],
                 min: new THREE.Vector3(Infinity, Infinity, Infinity),
@@ -201,9 +229,9 @@ export default class PictorialTrees {
     }
 
     /** One plant: a template turned to `yaw`, scaled and moved to `pos`. */
-    _add(shape, ramp, pos, yaw, scale, seed) {
+    _add(shape, ramp, pos, yaw, scale, seed, far = false) {
         const rand = rng(seed)
-        const t = this._template(shape, Math.floor(rand() * VARIANTS))
+        const t = this._template(shape, Math.floor(rand() * VARIANTS), far)
         const c = this._chunk(pos.x, pos.z)
         const cs = Math.cos(yaw), sn = Math.sin(yaw)
         const rampRow = RAMP_NAMES.indexOf(ramp)
@@ -215,7 +243,7 @@ export default class PictorialTrees {
             L.center.push(wx, wy, wz)
             L.data.push(l.rnd, l.centro, l.abajo, l.size * scale)
             L.n.push(l.n[0] * cs + l.n[2] * sn, l.n[1], -l.n[0] * sn + l.n[2] * cs)
-            L.roll.push(l.roll, rampRow, tone)
+            L.roll.push(l.roll, rampRow, tone, l.alto)
         }
         // Crown cylinder in the world: chunk bounds and the see-through test.
         const K = t.crown
@@ -250,19 +278,31 @@ export default class PictorialTrees {
         }
     }
 
-    _placeTrees(zones) {
+    _placeTrees(zones, extra) {
         this.treeRefs = []
         this._crowns = []
         this._treeSpots = []
         const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _f = new THREE.Vector3()
-        for (const [zone, refs] of Object.entries(zones)) {
-            const list = ZONES[zone]
+        // The groves' trees become references like the Blender ones (trunk
+        // collider, blob shadow, orbit camera); the back row does not: it
+        // stands outside the wall, out of reach.
+        const groves = (extra?.groves ?? []).map(([x, y, z, yaw]) => {
+            const ref = new THREE.Object3D()
+            ref.position.set(x, y - 0.08, z)
+            ref.rotation.y = yaw
+            ref.updateMatrixWorld(true)
+            return ref
+        })
+        for (const [kind, refs] of [...Object.entries(zones), ['grove', groves]]) {
             refs.forEach((ref, i) => {
                 ref.updateWorldMatrix(true, false)
                 ref.matrixWorld.decompose(_p, _q, _s)
                 // Heading only: a reference's tilt is Blender noise, not intent.
                 _f.set(0, 0, 1).applyQuaternion(_q)
                 const yaw = Math.atan2(_f.x, _f.z)
+                const zone = kind === 'especial' ? kind : zoneAt(_p.x, _p.z)
+                const list = ZONES[zone]
+                if (kind === 'grove') i += 1000
                 // Groves: 65 % of trees take their 9 m cell's shape.
                 const cell = hash2(Math.floor(_p.x / 9), Math.floor(_p.z / 9))
                 const own = hash2(_p.x * 0.73 + i, _p.z * 1.31)
@@ -273,33 +313,34 @@ export default class PictorialTrees {
                 this._treeSpots.push({ x: _p.x, y: _p.y, z: _p.z, zone, shape })
             })
         }
+        // The back row: round crowns only (a wall of topiary reads as a
+        // hedge), a size up, sparser strokes.
+        ;(extra?.backdrop ?? []).forEach(([x, y, z, yaw], i) => {
+            const zone = zoneAt(x, z)
+            const list = ZONES[zone].filter(([shape]) => shape === 'bola' || shape === 'frutal' || shape === 'columna')
+            const [shape, ramp] = pickWeighted(list, hash2(x * 0.61, z + i))
+            const scale = BACKDROP_SCALE * (0.88 + hash2(i, x) * 0.24)
+            this._add(shape, ramp, new THREE.Vector3(x, y - 0.08, z), yaw, scale, (i + 1) * 7717 + 3, true)
+        })
     }
 
-    /** A few bushes next to the trees: not on dirt/sand, not in a trunk. */
-    _placeBushes(zones, isDirtAt) {
+    /**
+     * Clusters of 1-3 bushes round the foot of the trees (extra-tree-spots
+     * .json): the mid-ground between the grass and the crowns. Their colour
+     * follows the zone like the trees'.
+     */
+    _placeBushes(extra) {
         this.bushRefs = []
-        const spots = this._treeSpots
-        const taken = spots.map((s) => ({ x: s.x, z: s.z, r: 1.25 * TREE_SIZE }))
-        const rand = rng(4242)
-        for (const s of spots) {
-            const list = BUSHES[s.zone]
-            if (!list || rand() > BUSH_CHANCE) continue
-            for (let attempt = 0; attempt < 4; attempt++) {
-                const a = rand() * Math.PI * 2, d = (1.7 + rand() * 0.9) * TREE_SIZE
-                const x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d
-                if (isDirtAt?.(x, z)) continue
-                if (taken.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + 0.7 * BUSH_SIZE) ** 2)) continue
-                const [shape, ramp] = pickWeighted(list, rand())
-                const pos = new THREE.Vector3(x, s.y - 0.06, z)
-                this._add(shape, ramp, pos, rand() * Math.PI * 2, 0.9 + rand() * 0.25, Math.floor(rand() * 1e6))
-                taken.push({ x, z, r: 0.6 * BUSH_SIZE })
-                const ref = new THREE.Object3D()
-                ref.position.copy(pos)
-                ref.updateMatrixWorld(true)
-                this.bushRefs.push(ref)
-                break
-            }
-        }
+        ;(extra?.bushes ?? []).forEach(([x, y, z, yaw], i) => {
+            const list = BUSHES[zoneAt(x, z)]
+            const [shape, ramp] = pickWeighted(list, hash2(x * 1.7 + i, z * 0.9))
+            const pos = new THREE.Vector3(x, y - 0.06, z)
+            this._add(shape, ramp, pos, yaw, 0.85 + hash2(z, x + i) * 0.35, (i + 1) * 4243 + 7)
+            const ref = new THREE.Object3D()
+            ref.position.copy(pos)
+            ref.updateMatrixWorld(true)
+            this.bushRefs.push(ref)
+        })
     }
 
     _buildMaterials() {
@@ -311,7 +352,7 @@ export default class PictorialTrees {
 
         // ── Leaves ──
         const data = attribute('iData', 'vec4')     // rnd, centro, abajo, size
-        const roll = attribute('iRoll', 'vec3')     // roll, ramp row, tree tone
+        const roll = attribute('iRoll', 'vec4')     // roll, ramp row, tree tone, alto (crown 0 bottom → 1 top)
         const center = attribute('iCenter', 'vec3')
         const nrad = attribute('iN', 'vec3')
 
@@ -344,8 +385,18 @@ export default class PictorialTrees {
             .mul(float(1).sub(data.z).mul(0.2).add(0.8))
             .add(data.x.sub(0.5).mul(0.1))
             .add(roll.z.sub(0.5).mul(0.12))
-        const ramp = texture(rampTex, vec2(clamp(f, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).rgb
-        m.colorNode = ramp.mul(U.leafGain).mul(dayNightLitTint)
+        // Crown-scale volume on top: the whole crown darkens toward its
+        // underside and cools (blue-green, never black), and the top catches
+        // a little more sun. Per blob, Lambert and `abajo` already shade each
+        // clump; this is the big light/dark split of the old blob trees that
+        // made a crown read as one mass from afar.
+        const alto = roll.w
+        const ff = f.sub(float(1).sub(alto).mul(U.crownShade.mul(0.25)))
+        const ramp = texture(rampTex, vec2(clamp(ff, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).rgb
+        const under = smoothstep(0.55, 0.0, alto).mul(U.crownShade)
+        const shade = mix(vec3(1), vec3(0.7, 0.8, 0.93), under)
+        const lift = alto.mul(alto).mul(light).mul(U.crownShade.mul(0.16)).add(1)
+        m.colorNode = ramp.mul(shade).mul(lift).mul(U.leafGain).mul(dayNightLitTint)
 
         // Alpha: one of 24 brush strokes (6×4 atlas), picked by the leaf's random.
         // (The blend's atlas had 36; its spirals and clipped strokes are out.)
@@ -452,7 +503,7 @@ export default class PictorialTrees {
                 g.setAttribute('iCenter', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.center), 3))
                 g.setAttribute('iData', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.data), 4))
                 g.setAttribute('iN', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.n), 3))
-                g.setAttribute('iRoll', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.roll), 3))
+                g.setAttribute('iRoll', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.roll), 4))
                 g.boundingSphere = sphere.clone() // the chunk's, by hand
                 const mesh = new THREE.Mesh(g, this.leafMaterial)
                 mesh.receiveShadow = true
@@ -611,6 +662,7 @@ export default class PictorialTrees {
         f.add(U.leafGain, 'value', 0.5, 1.6, 0.01).name('Brillo hojas')
         f.add(U.windStrength, 'value', 0, 0.1, 0.001).name('Viento')
         f.add(U.shadowOffset, 'value', 0, 2, 0.01).name('Desfase sombra')
+        f.add(U.crownShade, 'value', 0, 1.5, 0.01).name('Volumen de copa')
         f.add(this, 'seeThroughMultiplier', 0, 2, 0.01).name('Ver a través (radio)')
     }
 
