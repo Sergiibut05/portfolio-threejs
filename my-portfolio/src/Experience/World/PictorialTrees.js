@@ -83,6 +83,13 @@ const AUTUMN_CELL = 13       // m, size of the noise cells
 const AUTUMN_ABOVE = 0.59    // ~40 % of the trees
 const BACKDROP_SCALE = 1.25  // the back row is only seen from afar, over the wall
 const BACKDROP_DENSITY = 0.6 // fewer, bigger strokes: it is never close
+// Hand turns for single trees, by trunk position: a heading that shows a
+// thin side of the crown where the opening shot looks at it.
+// [x, z, extra yaw]
+const YAW_NUDGES = [
+    [-5.74, -3.28, Math.PI / 2], // columna left of the house: gap at its top from the spawn
+]
+const yawNudge = (x, z) => YAW_NUDGES.find(([nx, nz]) => Math.abs(nx - x) < 0.3 && Math.abs(nz - z) < 0.3)?.[2] ?? 0
 const FRUIT_COLORS = ['#e8463c', '#f05a3a', '#d93a3f']
 const BARK = ['#4f3828', '#73523a', '#9c7655', '#d2ab80']
 
@@ -310,7 +317,7 @@ export default class PictorialTrees {
                 ref.matrixWorld.decompose(_p, _q, _s)
                 // Any heading: the references' came in runs of near-equal
                 // angles, and neighbours of one shape read as copies.
-                const yaw = hash2(_p.x * 3.1 + i, _p.z * 2.7) * Math.PI * 2
+                const yaw = hash2(_p.x * 3.1 + i, _p.z * 2.7) * Math.PI * 2 + yawNudge(_p.x, _p.z)
                 const zone = kind === 'especial' ? kind : zoneAt(_p.x, _p.z)
                 const list = ZONES[zone]
                 if (kind === 'grove') i += 1000
