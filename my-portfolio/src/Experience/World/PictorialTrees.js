@@ -47,29 +47,40 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
  */
 
 const CHUNK = 48
-const VARIANTS = 3
+const VARIANTS = 6
 // See-through (see _buildMaterials / _updateSeeThrough)
 const SEE_RADIUS = 1.0       // m around the character's body centre
 const SEE_IN = 0.12          // s, time constant opening the hole
 const SEE_OUT = 0.3          // s, closing it
 const _seeP = new THREE.Vector3(), _seeD = new THREE.Vector3(), _seeF = new THREE.Vector3()
 
-// Which shapes grow where: [shape, ramp, weight]. Two families of colour per
-// zone at most: the teal 'menta' crowns next to yellow-green ones read as
-// plastic patches. Old = the 5 special spots (hearts).
-
+// Which shapes grow where: [shape, ramps, weight]; each tree takes one of
+// the ramps (one hue per crown, see RAMPS). Several greens -- and several
+// autumn hues -- per zone, plus a few accents from the other zone (ACCENT):
+// with one ramp per shape, a patch of woods was one flat colour.
+// Old = the 5 special spots (hearts).
 const ZONES = {
-    verde: [['bola', 'hoja', 30], ['frutal', 'hoja', 12], ['cubo', 'seto', 20], ['pagoda', 'pino', 18], ['columna', 'seto', 20]],
-    otono: [['bola', 'naranja', 30], ['frutal', 'dorado', 12], ['cubo', 'naranja', 16], ['cubos', 'dorado', 14], ['columna', 'naranja', 12], ['pagoda', 'naranja', 16]],
-    especial: [['corazon', 'rosa', 1]],
+    verde: [['bola', ['hoja', 'lima', 'oliva', 'seto'], 30], ['frutal', ['hoja', 'lima'], 12], ['cubo', ['seto', 'pino', 'oliva'], 20],
+            ['pagoda', ['pino', 'seto'], 18], ['columna', ['seto', 'pino', 'oliva'], 20]],
+    otono: [['bola', ['naranja', 'rojo', 'ambar'], 30], ['frutal', ['dorado', 'ambar'], 12], ['cubo', ['naranja', 'rojo'], 16],
+            ['cubos', ['dorado', 'ambar'], 14], ['columna', ['naranja', 'rojo', 'dorado'], 12], ['pagoda', ['naranja', 'ambar'], 16]],
+    especial: [['corazon', ['rosa'], 1]],
 }
 const BUSHES = {
-    verde: [['caja', 'seto', 3], ['barril', 'seto', 2], ['dado', 'hoja', 2], ['bolita', 'hoja', 2]],
-    otono: [['caja', 'naranja', 3], ['barril', 'dorado', 2], ['dado', 'dorado', 2], ['bolita', 'naranja', 2]],
+    verde: [['caja', ['seto', 'oliva'], 3], ['barril', ['seto', 'pino'], 2], ['dado', ['hoja', 'lima'], 2], ['bolita', ['hoja', 'lima', 'oliva'], 2]],
+    otono: [['caja', ['naranja', 'rojo'], 3], ['barril', ['dorado', 'ambar'], 2], ['dado', ['dorado', 'ambar'], 2], ['bolita', ['naranja', 'rojo'], 2]],
+}
+const ACCENT = { verde: ['naranja', 'ambar', 'dorado'], otono: ['hoja', 'lima', 'seto'] }
+const ACCENT_CHANCE = 0.1
+/** The ramp of one plant: one of its entry's, or now and then an accent. */
+function pickRamp(zone, ramps, r1, r2) {
+    const accent = ACCENT[zone]
+    if (accent && r1 < ACCENT_CHANCE) return accent[Math.floor(r2 * accent.length) % accent.length]
+    return ramps[Math.floor(r2 * ramps.length) % ramps.length]
 }
 // Autumn patches: smooth value noise over the island, autumn above this.
-const AUTUMN_CELL = 17       // m, size of the noise cells
-const AUTUMN_ABOVE = 0.63    // ~40 % of the trees
+const AUTUMN_CELL = 13       // m, size of the noise cells
+const AUTUMN_ABOVE = 0.59    // ~40 % of the trees
 const BACKDROP_SCALE = 1.25  // the back row is only seen from afar, over the wall
 const BACKDROP_DENSITY = 0.6 // fewer, bigger strokes: it is never close
 const FRUIT_COLORS = ['#e8463c', '#f05a3a', '#d93a3f']
@@ -282,7 +293,7 @@ export default class PictorialTrees {
         this.treeRefs = []
         this._crowns = []
         this._treeSpots = []
-        const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _f = new THREE.Vector3()
+        const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3()
         // The groves' trees become references like the Blender ones (trunk
         // collider, blob shadow, orbit camera); the back row does not: it
         // stands outside the wall, out of reach.
@@ -297,16 +308,17 @@ export default class PictorialTrees {
             refs.forEach((ref, i) => {
                 ref.updateWorldMatrix(true, false)
                 ref.matrixWorld.decompose(_p, _q, _s)
-                // Heading only: a reference's tilt is Blender noise, not intent.
-                _f.set(0, 0, 1).applyQuaternion(_q)
-                const yaw = Math.atan2(_f.x, _f.z)
+                // Any heading: the references' came in runs of near-equal
+                // angles, and neighbours of one shape read as copies.
+                const yaw = hash2(_p.x * 3.1 + i, _p.z * 2.7) * Math.PI * 2
                 const zone = kind === 'especial' ? kind : zoneAt(_p.x, _p.z)
                 const list = ZONES[zone]
                 if (kind === 'grove') i += 1000
                 // Groves: 65 % of trees take their 9 m cell's shape.
                 const cell = hash2(Math.floor(_p.x / 9), Math.floor(_p.z / 9))
                 const own = hash2(_p.x * 0.73 + i, _p.z * 1.31)
-                const [shape, ramp] = pickWeighted(list, own < 0.65 ? cell : hash2(_p.z, _p.x + i))
+                const [shape, ramps] = pickWeighted(list, own < 0.65 ? cell : hash2(_p.z, _p.x + i))
+                const ramp = kind === 'especial' ? ramps[0] : pickRamp(zone, ramps, hash2(_p.x * 1.9, _p.z * 0.7 + i), hash2(_p.z * 2.3 + i, _p.x))
                 const scale = _s.x * (0.92 + hash2(i, _p.x) * 0.16)
                 this._add(shape, ramp, _p.clone(), yaw, scale, (i + 1) * 9973 + zone.length)
                 this.treeRefs.push(ref)
@@ -318,7 +330,8 @@ export default class PictorialTrees {
         ;(extra?.backdrop ?? []).forEach(([x, y, z, yaw], i) => {
             const zone = zoneAt(x, z)
             const list = ZONES[zone].filter(([shape]) => shape === 'bola' || shape === 'frutal' || shape === 'columna')
-            const [shape, ramp] = pickWeighted(list, hash2(x * 0.61, z + i))
+            const [shape, ramps] = pickWeighted(list, hash2(x * 0.61, z + i))
+            const ramp = pickRamp(zone, ramps, hash2(x * 1.3 + i, z), hash2(z * 0.8, x + i))
             const scale = BACKDROP_SCALE * (0.88 + hash2(i, x) * 0.24)
             this._add(shape, ramp, new THREE.Vector3(x, y - 0.08, z), yaw, scale, (i + 1) * 7717 + 3, true)
         })
@@ -332,10 +345,13 @@ export default class PictorialTrees {
     _placeBushes(extra) {
         this.bushRefs = []
         ;(extra?.bushes ?? []).forEach(([x, y, z, yaw], i) => {
-            const list = BUSHES[zoneAt(x, z)]
-            const [shape, ramp] = pickWeighted(list, hash2(x * 1.7 + i, z * 0.9))
+            const zone = zoneAt(x, z)
+            const [shape, ramps] = pickWeighted(BUSHES[zone], hash2(x * 1.7 + i, z * 0.9))
+            const ramp = pickRamp(zone, ramps, hash2(x + i, z * 1.7), hash2(z * 1.1 + i, x * 0.6))
             const pos = new THREE.Vector3(x, y - 0.06, z)
-            this._add(shape, ramp, pos, yaw, 0.85 + hash2(z, x + i) * 0.35, (i + 1) * 4243 + 7)
+            // 0.75-0.95: up to ~0.5 m, half the character (at 1.2 some
+            // reached his chest)
+            this._add(shape, ramp, pos, yaw, 0.75 + hash2(z, x + i) * 0.2, (i + 1) * 4243 + 7)
             const ref = new THREE.Object3D()
             ref.position.copy(pos)
             ref.updateMatrixWorld(true)
@@ -396,7 +412,11 @@ export default class PictorialTrees {
         const under = smoothstep(0.55, 0.0, alto).mul(U.crownShade)
         const shade = mix(vec3(1), vec3(0.7, 0.8, 0.93), under)
         const lift = alto.mul(alto).mul(light).mul(U.crownShade.mul(0.16)).add(1)
-        m.colorNode = ramp.mul(shade).mul(lift).mul(U.leafGain).mul(dayNightLitTint)
+        // Per plant, a slight warm/cool and light/dark shift from its tone:
+        // two crowns of one ramp side by side are never quite the same.
+        const tw = roll.z.sub(0.5).mul(2)
+        const tint = vec3(1).add(vec3(0.07, 0.025, -0.08).mul(tw)).mul(fract(roll.z.mul(7.31)).sub(0.5).mul(0.12).add(1))
+        m.colorNode = ramp.mul(shade).mul(lift).mul(tint).mul(U.leafGain).mul(dayNightLitTint)
 
         // Alpha: one of 24 brush strokes (6×4 atlas), picked by the leaf's random.
         // (The blend's atlas had 36; its spirals and clipped strokes are out.)

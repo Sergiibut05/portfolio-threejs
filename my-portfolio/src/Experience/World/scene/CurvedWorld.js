@@ -48,7 +48,11 @@ const settings = {
 }
 
 let worldScene = null
-const target = () => (settings.enabled && settings.radius > 0 ? 1 / (2 * settings.radius) : 0)
+// Temporary flattening (0 = full bend, 1 = flat), eased: a minigame whose
+// targets lie 30+ m away (frisbee) would otherwise lose them under the
+// horizon. See setCurveFlatten.
+let _flatten = 0, _flattenTarget = 0, _flattenT = 0
+const target = () => (settings.enabled && settings.radius > 0 ? (1 - _flatten) / (2 * settings.radius) : 0)
 
 /** How far (world Y) the bend lowers a point at world `xz`. For shaders that
  *  write their own `vertexNode` and so skip the automatic patch. */
@@ -297,6 +301,20 @@ export function setCurvedScene(scene) {
 /** Follow the player. Call once per frame, before rendering. */
 export function updateCurveOrigin(x, z) {
     curveOrigin.value.set(x, z)
+    // ease the flattening (~0.5 s), by wall clock: no dt reaches here
+    const now = performance.now()
+    const dt = _flattenT ? Math.min((now - _flattenT) / 1000, 0.1) : 0
+    _flattenT = now
+    _flatten += (_flattenTarget - _flatten) * (1 - Math.exp(-dt / 0.5))
+    if (Math.abs(_flattenTarget - _flatten) < 1e-3) _flatten = _flattenTarget
+}
+
+/**
+ * Flatten the planet for a while: 0 = the normal bend, 1 = flat. Eased in
+ * updateCurveOrigin, so the world unbends smoothly instead of popping.
+ */
+export function setCurveFlatten(amount) {
+    _flattenTarget = Math.min(1, Math.max(0, amount))
 }
 
 /**

@@ -1,5 +1,6 @@
 /**
- * BlackCave — cave entrance planes. Pure black, no lighting, no physics.
+ * BlackCave — cave entrance planes (where the river leaves the island, NE
+ * corner). Pure black, no lighting, no physics, never culled.
  */
 import * as THREE from 'three'
 import Experience from '../../Experience.js'
@@ -30,6 +31,11 @@ export default class BlackCave {
             child.castShadow = false
             child.receiveShadow = false
             child.renderOrder = -1
+            // Never culled (two meshes, ~30 triangles): with the planet bend,
+            // the frustum and horizon tests dropped these planes from afar
+            // while the cliff around them was still drawn, and the mouth of
+            // the cave showed the grass and sky behind it.
+            child.frustumCulled = false
         })
 
         this.scene.add(this.root)

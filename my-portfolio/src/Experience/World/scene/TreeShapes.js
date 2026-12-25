@@ -31,9 +31,13 @@ import * as THREE from 'three'
 // 0.55 → 0.80, i.e. ~3:1 in luminance where the blend's ramps spanned ~13:1.
 export const RAMPS = {
     hoja:    [[0.155, '#387606'], [0.30, '#508506'], [0.47, '#6a9801'], [0.60, '#83a80a'], [0.90, '#9cb706']],
+    lima:    [[0.155, '#5a8a0c'], [0.30, '#6f9c0f'], [0.47, '#86ad18'], [0.60, '#9cbd22'], [0.90, '#b2cb2a']],
+    oliva:   [[0.155, '#4a6b1a'], [0.30, '#5a7c22'], [0.47, '#6c8e2c'], [0.60, '#7f9f36'], [0.90, '#93ae40']],
     seto:    [[0.155, '#027423'], [0.30, '#18861a'], [0.47, '#3f9928'], [0.60, '#5ba933'], [0.90, '#74b93e']],
     pino:    [[0.155, '#0b6a2e'], [0.30, '#147d33'], [0.47, '#2a9139'], [0.60, '#55a540'], [0.90, '#79b647']],
     naranja: [[0.155, '#984e01'], [0.30, '#ab5e05'], [0.47, '#c27006'], [0.60, '#d68107'], [0.90, '#e99205']],
+    rojo:    [[0.155, '#93361c'], [0.30, '#a84422'], [0.47, '#bd5429'], [0.60, '#cf6431'], [0.90, '#df7439']],
+    ambar:   [[0.155, '#9a5a06'], [0.30, '#ad6b08'], [0.47, '#c27f0c'], [0.60, '#d39210'], [0.90, '#e2a414']],
     dorado:  [[0.155, '#956303'], [0.30, '#a67503'], [0.47, '#b88a0a'], [0.60, '#c79d08'], [0.90, '#d5b107']],
     rosa:    [[0.155, '#aa3b66'], [0.30, '#bc4d79'], [0.47, '#d1618f'], [0.60, '#e372a4'], [0.90, '#f583b8']],
 }
@@ -340,11 +344,11 @@ export const SHAPES = {
     // with a bumpy outline. Strokes buried under a neighbour are re-drawn on
     // the outside (see buried()); counts keep the strokes per m² of the
     // single balls they replace.
-    bola: T({ leaves: 545, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+    bola: T({ leaves: 545, leafSize: 0.58, shell: 0.78, jitter: 0.2, clumpJitter: true,
         blobs: [{ c: [0, 2.95, 0], r: [1.45, 1.2, 1.45] }, ...ring(1.05, 2.55, [0.95, 0.85, 0.95], 3, 0.4),
                 { c: [0.25, 3.85, -0.2], r: [0.85, 0.72, 0.85], noTrunk: true }],
         trunk: { strands: 3, radius: 0.17, twist: 0.8, bend: 0.12, lean: 0.08 } }),
-    frutal: T({ leaves: 505, leafSize: 0.58, shell: 0.78, jitter: 0.2,
+    frutal: T({ leaves: 505, leafSize: 0.58, shell: 0.78, jitter: 0.2, clumpJitter: true,
         blobs: [{ c: [0, 2.75, 0], r: [1.6, 1.12, 1.55] }, ...ring(1.15, 2.45, [0.95, 0.8, 0.95], 3, 1.1)], fruit: { count: 9, size: 0.13 },
         trunk: { strands: 3, radius: 0.18, twist: 0.6, bend: 0.25, lean: 0.12 } }),
     cubo: T({ leaves: 430, leafSize: 0.55, jitter: 0.06,
@@ -365,15 +369,16 @@ export const SHAPES = {
     corazon: T({ leaves: 430, leafSize: 0.46, jitter: 0.08, scale: 0.8,
         blobs: [{ type: 'heart', c: [0, 3.0, 0], r: [1.3, 1.2, 1.12], shell: 0.88 }],
         trunk: { strands: 3, radius: 0.16, twist: 0.7, bend: 0.12 } }),
-    // bushes: no trunk, never wider than ~1.1 m
-    caja: B({ leaves: 210, leafSize: 0.34, jitter: 0.06,
-        blobs: [{ type: 'box', c: [0, 0.48, 0], r: [0.55, 0.48, 0.55], shell: 0.9, p: 10 }] }),
+    // bushes: no trunk, never wider than ~1.1 m nor taller than ~half the
+    // character (0.5 m on the island, see _placeBushes)
+    caja: B({ leaves: 200, leafSize: 0.34, jitter: 0.06,
+        blobs: [{ type: 'box', c: [0, 0.4, 0], r: [0.55, 0.4, 0.55], shell: 0.9, p: 10 }] }),
     dado: B({ leaves: 130, leafSize: 0.31, jitter: 0.06,
         blobs: [{ type: 'box', c: [0, 0.38, 0], r: [0.4, 0.38, 0.4], shell: 0.88, p: 5 }] }),
-    barril: B({ leaves: 180, leafSize: 0.33, jitter: 0.06,
-        blobs: [{ type: 'cyl', c: [0, 0.52, 0], r: [0.5, 0.52, 0.5], shell: 0.88, p: 10 }] }),
-    bolita: B({ leaves: 140, leafSize: 0.38, shell: 0.75, jitter: 0.2,
-        blobs: [{ c: [0, 0.52, 0], r: [0.56, 0.52, 0.56] }] }),
+    barril: B({ leaves: 165, leafSize: 0.33, jitter: 0.06,
+        blobs: [{ type: 'cyl', c: [0, 0.42, 0], r: [0.5, 0.42, 0.5], shell: 0.88, p: 10 }] }),
+    bolita: B({ leaves: 130, leafSize: 0.38, shell: 0.75, jitter: 0.2,
+        blobs: [{ c: [0, 0.42, 0], r: [0.56, 0.44, 0.56] }] }),
 }
 
 /**
@@ -405,9 +410,32 @@ function scaled(spec) {
     }
 }
 
+/**
+ * Every variant of a clumped crown gets its own silhouette: the balls round
+ * the core slide round it (±0.45 rad), in and out (±15 %), up and down and
+ * grow or shrink (±15 %). With the clumps fixed, every bola was the same
+ * cloud turned another way, and side by side the woods read as copies.
+ */
+function jitterClumps(spec, rand) {
+    const core = spec.blobs[0]
+    spec.blobs = spec.blobs.map((b, i) => {
+        if (i === 0) return b
+        const dx = b.c[0] - core.c[0], dz = b.c[2] - core.c[2]
+        const a = Math.atan2(dz, dx) + (rand() - 0.5) * 0.9
+        const d = Math.hypot(dx, dz) * (0.85 + rand() * 0.3)
+        const k = 0.85 + rand() * 0.3
+        return {
+            ...b,
+            c: [core.c[0] + Math.cos(a) * d, b.c[1] + (rand() - 0.5) * 0.3 * b.r[1], core.c[2] + Math.sin(a) * d],
+            r: b.r.map((v) => v * k),
+        }
+    })
+}
+
 /** Build one variant of a shape. */
 export function buildShape(name, seed, lod) {
     const spec = scaled(SHAPES[name])
+    if (spec.clumpJitter) jitterClumps(spec, rng(seed * 31 + 7))
     const rand = rng(seed * 7919 + 13)
     const size = spec.kind === 'tree' ? TREE_SIZE : BUSH_SIZE
     // Crown bounds (vertical cylinder): chunk bounds and the see-through test.

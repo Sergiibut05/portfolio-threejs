@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import Experience from './Experience.js'
 import { t as tr, onLocaleChange } from './Utils/gameText.js'
+import { bendPoint } from './World/scene/CurvedWorld.js'
 
 // Camera far plane, in world units. There is no scene fog and nothing else
 // clips by distance, so this alone decides how far you can see.
@@ -332,6 +333,7 @@ export default class Camera {
         // `new Vector3()` churn caused recurring GC hitches).
         this._scratchPos = new THREE.Vector3()
         this._scratchLook = new THREE.Vector3()
+        this._flightLook = new THREE.Vector3()
     }
 
     /**
@@ -1208,8 +1210,11 @@ export default class Camera {
 
         this.smoothPosition.lerp(desiredPos, this._alpha(this.flightPosLerp))
 
+        // Look where the disc / dog is DRAWN: the planet bend lowers them by
+        // k·d² from the player, so aiming at their flat position left them
+        // near the bottom of the frame once they were far.
         const lookLerp = this._catchSmoothLook ? 0.035 : this.flightLookLerp
-        this.smoothLookAt.lerp(frisbeePos, this._alpha(lookLerp))
+        this.smoothLookAt.lerp(bendPoint(this._flightLook.copy(frisbeePos)), this._alpha(lookLerp))
 
         this.instance.position.copy(this.smoothPosition)
         this.instance.lookAt(this.smoothLookAt)

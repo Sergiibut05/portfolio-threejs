@@ -5,6 +5,9 @@ import DogCompanion from './DogCompanion.js'
 import ObjectiveMarker from './ObjectiveMarker.js'
 import ScoreFeedback from './ScoreFeedback.js'
 import Balloon from './Balloon.js'
+import { setCurveFlatten } from './scene/CurvedWorld.js'
+
+const MINIGAME_FLATTEN = 0.75
 
 const TARGET_SPOTS = [
     { forward: 15, lateral: 0 },
@@ -615,6 +618,13 @@ export default class FrisbeeMinigame {
     // ─── Per-frame ───────────────────────────────────────────────────────
 
     update() {
+        // The planet bend, at R = 60 m, sinks a target 30-40 m away (and the
+        // arrow over it) 8-13 m under the horizon: while the minigame runs the
+        // world unbends to an effective R of ~240 m.
+        // (From the entry pan to the exit.)
+        const inGame = this.state !== 'idle' || this.experience.world?.frisbeeSession?.active
+        setCurveFlatten(inGame ? MINIGAME_FLATTEN : 0)
+
         // Frozen while the help/tutorial modal is open mid-session.
         if (this._paused) return
 
