@@ -44,6 +44,7 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
 
 5. **Renderer (src/Experience/Renderer.js)**
    - WebGPURenderer (three r187; cae solo a su backend WebGL2 si no hay WebGPU)
+   - Canvas opaco (`alpha: false`): con el `premultiplied` por defecto, Chrome/Edge en una RTX 4070 sacaban fotogramas sueltos con media pantalla negra (también el HTML encima). `?webgl` fuerza el backend WebGL2 para diagnosticar.
    - Pipeline: pase de escena con MRT (color + aoMask + normal) → GTAO + denoise (solo Alta) → outline (solo con selección) → bloom (solo si hay una fuente en pantalla, ver `addBloomSource`) → tilt-shift → grade → FXAA → iris
    - Resolución dinámica: baja el pixelRatio si la mediana del frame pasa de 45 fps y lo recupera cuando puede
 
