@@ -44,7 +44,7 @@ El `Experience` es el singleton central que orquesta todos los componentes. Todo
 
 5. **Renderer (src/Experience/Renderer.js)**
    - WebGPURenderer (three r187; cae solo a su backend WebGL2 si no hay WebGPU)
-   - Canvas opaco (`alpha: false`): con el `premultiplied` por defecto, Chrome/Edge en una RTX 4070 sacaban fotogramas sueltos con media pantalla negra (también el HTML encima). `?webgl` fuerza el backend WebGL2 para diagnosticar.
+   - `?webgl` en la URL fuerza el backend WebGL2 (para diagnosticar en una máquina concreta).
    - Pipeline: pase de escena con MRT (color + aoMask + normal) → GTAO + denoise (solo Alta) → outline (solo con selección) → bloom (solo si hay una fuente en pantalla, ver `addBloomSource`) → tilt-shift → grade → FXAA → iris
    - Resolución dinámica: baja el pixelRatio si la mediana del frame pasa de 45 fps y lo recupera cuando puede
 
@@ -74,7 +74,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - En el fragment, `positionLocal` y `positionWorld` llegan YA curvados (son varyings con el valor final del vertex). Un efecto que dependa de la forma (la altura dentro de la llama de Fire, el ruido de la corteza, el patrón del balón) debe leer `positionGeometry` o un `varying()` propio construido desde ella; si no, se desliza o desaparece al moverse el jugador. Por lo mismo, las PointLights se curvan en el shader (`DefaultLighting`).
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
 - `setCurveFlatten(0..1)` aplana el planeta un rato, con transición suave (~0,5 s). El frisbee lo pone a 0,75 durante toda la sesión (R efectivo ~240 m): a R = 60 su objetivo a 30–40 m y la flecha quedaban bajo el horizonte. Una cámara que sigue algo lejano debe mirar a `bendPoint(objetivo)`, donde se dibuja (ver `updateFrisbeeFlight`).
-- `BlackCave` (boca de la cueva del río) va con `frustumCulled = false`: con la curva, los descartes la quitaban de lejos y se veía el césped y el cielo por el arco.
+- `curveK` y `curveOrigin` van en `renderGroup`. En el grupo por objeto, three (`NodeMaterialObserver`) no vuelve a subir los uniforms de un objeto quieto cuyo material no tiene nodos propios (un `MeshBasicMaterial` liso): la cueva negra del río se quedaba con la curva del primer fotograma en que se dibujó (hundida bajo su arco, o flotando como un bloque negro sobre los árboles, con fotogramas de media pantalla negra cuando se le quitó la culling).
 - Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.
 
 ## Árboles y arbustos pictóricos
@@ -367,6 +367,7 @@ const collider = ColliderDesc.trimesh(vertices, indices);
 - `DenoiseNode` es un nodo en línea, no un pase: se recalcula en cada shader que lo samplee.
 - En `positionNode` de un InstancedMesh, desde **r187** `positionLocal` llega YA instanciado (en r183 llegaba sin la instancia). Grass y Flowers trabajan en espacio mundo respecto a la raíz de cada instancia (`aInstanceWorldPos`); las hojas de PictorialTrees no usan `instanceMatrix` (su centro va en `iCenter`); la altura local sale de `positionGeometry`. Valida cualquier cambio así moviendo la cámara, no con capturas fijas.
 - Los transparentes `DoubleSide` se dibujan dos veces salvo `forceSinglePass = true`.
+- `NodeMaterialObserver` solo refresca los uniforms del grupo por objeto si el material tiene algún nodo, el objeto cambia o hay animación. Un uniform global que todos los shaders leen (como la curva) debe ir en `renderGroup`/`frameGroup`.
 - El pase de sombra hereda `map.a`, `colorNode.a`, `castShadowNode` y `maskShadowNode`, **no** `opacityNode`.
 - En Firefox three no desactiva la uniformidad de derivadas de WGSL: dentro de ramas por píxel hay que samplear con `.level(0)`.
 - Vite: tras editar módulos, reiniciar el dev server antes de medir; los `?t=` del HMR pueden duplicar el singleton de `Experience`.

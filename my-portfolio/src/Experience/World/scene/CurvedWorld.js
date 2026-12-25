@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { uniform, vec3, vec4, positionLocal, modelWorldMatrix, modelWorldMatrixInverse } from 'three/tsl'
+import { uniform, vec3, vec4, positionLocal, modelWorldMatrix, modelWorldMatrixInverse, renderGroup } from 'three/tsl'
 
 /**
  * Small-planet curvature, Petit Planet style: the island bends away below the
@@ -37,8 +37,15 @@ import { uniform, vec3, vec4, positionLocal, modelWorldMatrix, modelWorldMatrixI
  * `bendPoint` / `intersectCurved` so it agrees with what is drawn.
  */
 
-export const curveK = uniform(0)                       // 1 / (2R), 0 = flat
-export const curveOrigin = uniform(new THREE.Vector2()) // xz of the player
+// In the RENDER group, uploaded once per render() for every object. In the
+// default object group they were only refreshed for objects whose material has
+// nodes of its own: three's NodeMaterialObserver skips the upload for a
+// still object with a plain material (the black cave, a MeshBasicMaterial),
+// which then kept the bend of the first frame it was drawn in -- built with
+// the player far away it sank out of its arch, built nearby it floated as a
+// black block over the cliffs and the trees from afar.
+export const curveK = uniform(0).setGroup(renderGroup)                       // 1 / (2R), 0 = flat
+export const curveOrigin = uniform(new THREE.Vector2()).setGroup(renderGroup) // xz of the player
 
 const settings = {
     enabled: true,

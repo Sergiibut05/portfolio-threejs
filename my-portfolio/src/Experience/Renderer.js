@@ -282,12 +282,6 @@ export default class Renderer {
             // shadow depth texture. The outline pass expects sample count=1.
             // Disable MSAA here — post-processing handles antialiasing.
             antialias: false,
-            // Opaque swap chain. three defaults to alpha:true ('premultiplied'),
-            // which makes the browser blend the whole canvas over the page every
-            // frame, and nothing here is meant to show through it. Chrome/Edge
-            // on an RTX 4070 flashed part of the screen black for single
-            // frames (HTML on top of the canvas included) with it.
-            alpha: false,
             // `?webgl` forces three's WebGL2 backend: to tell a WebGPU
             // presentation problem from one of ours on a given machine.
             forceWebGL: new URLSearchParams(location.search).has('webgl'),
