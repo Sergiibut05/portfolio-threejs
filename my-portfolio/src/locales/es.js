@@ -297,7 +297,7 @@ export default {
             house: 'Casa',
             frisbee: 'Frisbee',
             fire: 'La hoguera',
-            bridge: 'El puente',
+            projects: 'Proyectos',
             social: 'Zona social',
             beach: 'La playa'
         },

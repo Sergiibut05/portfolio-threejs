@@ -97,6 +97,17 @@ Salen de `Collaiders.glb`; las que le faltan van como cajas en `EXTRA_WALLS` (`P
 - Carteles (`POSTS`): uno solo con cinco flechas quedaba demasiado grande y cargado; tres por cartel, poste de 1,66 m. Cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`turn`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
 - Ambos esperan a `postModel` y `tinyAtlas` (llegan tarde). Sus colliders están excluidos del brazo de la cámara orbital en `Camera._orbitFilter`: un poste nuevo hay que añadirlo ahí.
 
+## Mapa
+
+El dibujo del mapa (`static/images/map/world-map.webp`, 1024 px; el mismo archivo es la textura del panel de madera del parque) es la isla REAL vista desde arriba. Tras un cambio visible desde arriba (caminos, árboles, vallas, edificios, agua), regenerarlo con el dev server abierto (~1 min):
+
+`node tools/render-world-map.mjs --url https://localhost:5173/`
+
+- **Encuadre**: `MAP_FRAME` en `World/ui/mapFrame.js` (esquina noroeste y lado, en metros). Lo usan la herramienta y `WorldMap.js`: los pins y «estás aquí» caen exactos, así que se escriben con su posición real en el mundo, nunca a ojo. Si se cambia, hay que regenerar.
+- La herramienta para el mundo, oculta lo que se mueve (y la hierba y las guirnaldas), quita la curvatura, acerca los tres verdes del césped entre sí y pinta una costa donde el modelo del suelo acaba en cortes rectos. Usa un teleobjetivo a 2 km, no una cámara ortográfica: el agua lee la profundidad como de perspectiva. Quita los `mrtNode` porque dibuja directo al canvas.
+- Un sistema nuevo que se mueva o flote (partículas, animales, halos) hay que añadirlo a `gone` en la herramienta.
+- Etiquetas: van debajo del punto salvo `pin.label` (`up`, `right`); a 242 px de ancho se pisaban. En móvil apaisado el título va al lado del mapa (`map.css`).
+
 ## Árboles y arbustos pictóricos
 
 `World/PictorialTrees.js` + `World/scene/TreeShapes.js`, a partir de `arbol_pictorico.blend` (copa = volumen, hojas = pinceladas en su capa exterior, color = rampa según luz, profundidad y altura).

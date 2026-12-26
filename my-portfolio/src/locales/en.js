@@ -472,7 +472,7 @@ export default {
             house: 'The house',
             frisbee: 'Frisbee',
             fire: 'The campfire',
-            bridge: 'The bridge',
+            projects: 'Projects',
             social: 'Social corner',
             beach: 'The beach'
         },

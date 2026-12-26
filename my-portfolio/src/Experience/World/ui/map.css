@@ -129,6 +129,17 @@
     transition: background 0.16s ease;
 }
 
+/* Two of them sit close to others: their names go where there is room. */
+.fz-map-pin--up .fz-map-label {
+    top: auto;
+    bottom: calc(50% + 12px);
+}
+.fz-map-pin--right .fz-map-label {
+    top: 50%;
+    left: calc(50% + 14px);
+    transform: translateY(-50%);
+}
+
 .fz-map-pin:hover,
 .fz-map-pin:focus-visible {
     outline: none;
@@ -149,6 +160,32 @@
 
 @media (max-width: 620px) {
     .fz-map { width: 100%; }
+    .fz-map-label { font-size: 11px; padding: 2px 6px; }
+    .fz-map-dot { width: 13px; height: 13px; border-width: 3px; }
+}
+
+/* A phone in landscape: the title goes beside the map, not over it, or there
+   is no height left for the map itself. */
+@media (max-height: 500px) and (orientation: landscape) {
+    .fz-modal:has(.fz-map) {
+        display: grid;
+        grid-template-columns: auto auto;
+        grid-template-rows: 1fr auto auto 1fr;
+        justify-content: center;
+        column-gap: 26px;
+        width: auto;
+        padding: 14px 64px 14px 28px;
+    }
+    .fz-modal:has(.fz-map) .fz-modal-title { grid-area: 2 / 1; margin: 0 0 4px; }
+    .fz-modal:has(.fz-map) .fz-modal-subtitle { grid-area: 3 / 1; margin: 0; }
+    .fz-modal:has(.fz-map) .fz-modal-hints { display: none; }
+    .fz-modal:has(.fz-map) .fz-modal-body {
+        grid-area: 1 / 2 / -1 / 3;
+        margin: 0;
+        padding: 0;
+        overflow: visible;
+    }
+    .fz-map { width: min(100vh - 64px, 60vw); }
     .fz-map-label { font-size: 11px; padding: 2px 6px; }
     .fz-map-dot { width: 13px; height: 13px; border-width: 3px; }
 }
