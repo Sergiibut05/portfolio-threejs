@@ -4,6 +4,7 @@ import {
     normalWorld, positionLocal, positionWorld, sin, smoothstep, time, uniform, uv, vec3, vec4
 } from 'three/tsl'
 import Experience from '../Experience.js'
+import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
 import { dayNightTint } from './DayNight.js'
 import { adoptPointLight, applyDefaultLighting } from './scene/DefaultLighting.js'
@@ -147,8 +148,8 @@ export default class StringLights {
     }
 
     /** Where a cable is tied: just under the top of the pole. */
-    _tie(pole, target = new THREE.Vector3()) {
-        return target.set(pole.x, pole.y + pole.h, pole.z)
+    _tie(pole) {
+        return new THREE.Vector3(pole.x, pole.y + pole.h, pole.z)
     }
 
     _pole(batch, pole, seed) {
@@ -228,7 +229,7 @@ export default class StringLights {
             const r = BULB_R * size
             const pear = [[0.001, -1.55], [0.42, -1.45], [0.8, -1.12], [0.98, -0.68], [0.94, -0.3], [0.68, 0.12], [0.4, 0.42]]
                 .map(([x, y]) => new THREE.Vector2(x * r, y * r))
-            const order = STRANDS.length > 1 ? (index + t) / STRANDS.length : t
+            const order = (index + t) / STRANDS.length
             const info = [hash(id * 3.3), order]
             const y = p.y - BULB_DROP - 0.3 * r
             bulbs.add(new THREE.LatheGeometry(pear, 10), m.makeTranslation(p.x, y, p.z),
@@ -289,8 +290,9 @@ export default class StringLights {
         material.scaleNode = this.uHaloSize
         const d = length(uv().sub(0.5)).mul(2)
         const soft = float(1).sub(d).clamp(0, 1).pow(2.6)
-        const tone = mix(color('#ffb14a'), color('#ff8f35'), instancedArray(info, 'vec2').toAttribute().x)
-        material.outputNode = vec4(vec3(tone).mul(soft).mul(this.uHalo).mul(this._lit(instancedArray(info, 'vec2').toAttribute())), soft)
+        const own = instancedArray(info, 'vec2').toAttribute()
+        const tone = mix(color('#ffb14a'), color('#ff8f35'), own.x)
+        material.outputNode = vec4(vec3(tone).mul(soft).mul(this.uHalo).mul(this._lit(own)), soft)
         material.blending = THREE.AdditiveBlending
         material.transparent = true
         material.depthWrite = false
@@ -304,6 +306,7 @@ export default class StringLights {
         mesh.name = 'StringLightsHalos'
         mesh.count = list.length
         mesh.renderOrder = 5
+        mesh.layers.set(FX_NO_OCCLUDE_LAYER)     // no say in the outlines
         mesh.visible = false
         return mesh
     }
