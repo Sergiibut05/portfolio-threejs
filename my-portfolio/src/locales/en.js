@@ -181,8 +181,9 @@ export default {
                     role: 'Software Developer',
                     detail: 'Second placement of the dual programme, on the team behind ' +
                         'ConneXIA, an assistant that queries databases in plain ' +
-                        'language. I built the web app in Angular SSR and integrated ' +
-                        'AI with n8n flows, agents and MCP servers.'
+                        'language. I joined with the Angular SSR web app already under ' +
+                        'way and worked on many parts of it, AI included: n8n ' +
+                        'flows, agents and MCP servers.'
                 },
                 {
                     role: 'Software Developer',
@@ -269,7 +270,7 @@ export default {
             'I am qualified in **Multiplatform App Development** and taking the ' +
             '**AI and Big Data specialisation** at CPIFP Alan Turing with Accenture: ' +
             'machine learning, Kafka and PySpark, with projects of my own.',
-            'At **Aliqindoi** I built the web app for **ConneXIA**, an assistant that ' +
+            'At **Aliqindoi** I worked on the web app of **ConneXIA**, an assistant that ' +
             'lets people query a database with ordinary questions instead of SQL. I ' +
             'work across **Angular, Node.js, PostgreSQL and Kotlin**.',
             'This portfolio received an **Awwwards Honorable Mention**.',

@@ -128,7 +128,7 @@ export const ABOUT = {
         'Soy titulado en **Desarrollo de Aplicaciones Multiplataforma** y curso la ' +
         '**especialización en IA y Big Data** del CPIFP Alan Turing con Accenture: ' +
         'machine learning, Kafka y PySpark, con proyectos propios.',
-        'En **Aliqindoi** construí la web de **ConneXIA**, un asistente que deja ' +
+        'En **Aliqindoi** trabajé en la web de **ConneXIA**, un asistente que deja ' +
         'consultar una base de datos con preguntas normales en lugar de SQL. Me ' +
         'muevo entre **Angular, Node.js, PostgreSQL y Kotlin**.',
         'Este portfolio recibió una **Honorable Mention en Awwwards**.',
@@ -146,8 +146,9 @@ export const EXPERIENCE = [
         org: 'Aliqindoi · Málaga',
         period: 'Enero 2026 — Mayo 2026',
         detail: 'Segunda estancia de FP Dual, en el equipo de ConneXIA, un asistente ' +
-            'que consulta bases de datos en lenguaje natural. Hice la aplicación web ' +
-            'en Angular SSR e integré IA con flujos de n8n, agentes y servidores MCP.'
+            'que consulta bases de datos en lenguaje natural. Entré con la aplicación ' +
+            'web ya en marcha, en Angular SSR, y trabajé en muchas de sus partes, ' +
+            'también con IA: flujos de n8n, agentes y servidores MCP.'
     },
     {
         role: 'Desarrollador de software',

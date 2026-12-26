@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import {
-    Fn, float, vec3, vec4, uniform, positionLocal, smoothstep, sin, time,
+    Fn, float, vec3, vec4, uniform, positionGeometry, smoothstep, sin, time,
     length, mix, instancedArray, instanceIndex, hash, uv, clamp
 } from 'three/tsl'
 import Experience from '../Experience.js'
@@ -198,10 +198,15 @@ export default class SocialArea {
         // The geometry is a WIDE canvas; the visible band is drawn inside it
         // purely from the uniforms below, so radius/width tune live from the
         // GUI without rebuilding geometry.
+        //
+        // Twelve rings and not one: the planet curve moves vertices, and a
+        // single 5 m wide ring sagged up to 4.7 cm between its two edges --
+        // more than its 2.6 cm over the ground, so the aura was buried.
         const geometry = new THREE.RingGeometry(
             Math.max(0.1, this.circleRadius * 0.4),
             this.circleRadius + 5.5,
-            72
+            72,
+            12
         )
 
         this.uAuraOpacity = uniform(0)
@@ -227,7 +232,7 @@ export default class SocialArea {
         material.colorNode = Fn(() => {
             // Crisp thin ring + a soft halo fading OUTWARD from it. The pulse
             // only modulates opacity — the radius never moves.
-            const r = length(positionLocal.xy)
+            const r = length(positionGeometry.xy)
             const t = r.sub(this.uAuraInner).div(this.uAuraWidth).clamp(0, 1)
             const core = smoothstep(0.0, 0.3, t).mul(smoothstep(1.0, 0.7, t))
 
@@ -236,15 +241,17 @@ export default class SocialArea {
             // Gate so the halo only exists from the ring outward (never fills
             // the platform interior).
             const glowGate = smoothstep(this.uAuraInner, outerEdge, r)
-            const halo = glowFall.mul(glowFall).mul(glowGate).mul(0.32)
+            const halo = glowFall.mul(glowFall).mul(glowGate).mul(0.7)
 
             const pulse = sin(time.mul(this.uPulseSpeed)).mul(0.2).add(0.8)
             const alphaOut = core.mul(0.9).max(halo)
                 .mul(pulse).mul(this.uAuraOpacity).mul(this.uAuraStrength)
 
-            const warmYellow = vec3(1.0, 0.8, 0.32)
-            const coreGold = vec3(1.0, 0.92, 0.6)
-            const col = mix(warmYellow, coreGold, core)
+            // Pale and brighter than white: the dirt under it is a golden
+            // ochre, and the warm yellow this used to be vanished into it.
+            const lightGold = vec3(1.25, 1.06, 0.5)
+            const coreGold = vec3(1.3, 1.18, 0.72)
+            const col = mix(lightGold, coreGold, core)
             return vec4(col, alphaOut.clamp(0, 1))
         })()
 

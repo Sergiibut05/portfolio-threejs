@@ -1,15 +1,19 @@
 import * as THREE from 'three'
 import Experience from '../Experience.js'
 import { toDefaultLitMaterial } from './scene/DefaultLighting.js'
+import { ignoreAO } from './aoMask.js'
+import { createShadowTexture } from './FakeShadow.js'
+import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
 import {
     collectSitBones, beginSitFrame, endSitFrame, applySitPose,
     SIT_RIG_LIFT, SIT_BLEND_SPEED
 } from './DogSitPose.js'
 
-// Small world-space lift so the dog's feet rest ON the ground instead of
-// sinking a hair below it (the Character model applies the same trick). Tweak
-// if the dog ever looks like it's floating or sunk.
-const DOG_FOOT_LIFT = 0.06
+// World-space lift over the bind pose's lowest point. Measured on the skinned
+// paws: the clips stand ~0.9 cm under the bind pose (sat, idle) to ~2 cm
+// (walk, run), so this leaves them pressed a few millimetres into the ground.
+// At the old 0.06 the dog hovered 5 cm in every one of them.
+const DOG_FOOT_LIFT = 0.006
 
 /**
  * AI-driven dog companion for the frisbee minigame.
@@ -125,6 +129,7 @@ export default class DogCompanion {
         this._sitBones = collectSitBones(this.model)
 
         this.container.add(this.model)
+        this._buildContactShadow()
         this.scene.add(this.container)
 
         // Animations
@@ -158,6 +163,35 @@ export default class DogCompanion {
         }
     }
 
+    /**
+     * A soft blob under the paws. The sun's shadow is blurred wide on purpose,
+     * and something this small all but loses its own in that blur: without a
+     * contact the dog looks pasted over the pitch even when it touches it.
+     */
+    _buildContactShadow() {
+        const geometry = new THREE.PlaneGeometry(0.62, 0.8)
+        geometry.rotateX(-Math.PI / 2)
+        const material = new THREE.MeshBasicMaterial({
+            map: createShadowTexture(),
+            transparent: true,
+            depthWrite: false
+        })
+        ignoreAO(material)
+        this._blob = new THREE.Mesh(geometry, material)
+        this._blob.renderOrder = -1
+        // Not an outline occluder -- see hideFromOutline in FakeShadow.
+        this._blob.layers.set(FX_NO_OCCLUDE_LAYER)
+        this.container.add(this._blob)
+        this._syncContactShadow()
+    }
+
+    /** Stays on the ground, and thins out, while the dog is in the air. */
+    _syncContactShadow() {
+        const height = this.container.position.y - this._groundY
+        this._blob.position.y = 0.012 - height
+        this._blob.material.opacity = 1 - 0.6 * Math.min(1, Math.max(0, height / this._jumpHeight))
+    }
+
     // ─── Lifecycle ──────────────────────────────────────────────────────
 
     showAtAnchor(pos, yaw) {
@@ -172,6 +206,7 @@ export default class DogCompanion {
         this.container.rotation.y = yaw
         this.container.visible = true
         this.state = 'idleAnchor'
+        this._syncContactShadow()
         this._playAction('idle')
         // Waiting for the player: the dog is sat at its spot, not standing to
         // attention. Snapped rather than blended — it has just appeared.
@@ -189,6 +224,7 @@ export default class DogCompanion {
         if (this._anchorPos) this._anchorPos.y = groundY
         this.position.y = groundY
         this.container.position.y = groundY
+        this._syncContactShadow()
     }
 
     show(playerPosition, playerYaw, groundY = 0) {
@@ -355,6 +391,7 @@ export default class DogCompanion {
             case 'returning': this._updateReturning(dt); break
             case 'postWalk': this._updatePostWalk(dt); break
         }
+        this._syncContactShadow()
     }
 
     _updateChasing(dt) {

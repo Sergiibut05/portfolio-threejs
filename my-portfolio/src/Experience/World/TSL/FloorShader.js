@@ -194,7 +194,7 @@ const dirtPalette = (uniforms, field = null, soft = float(0)) => {
             .mul(falloff(26, 14, dist))
         const r = length(d)
         ground.assign(mix(ground, ground.mul(u.uPebbleShade), falloff(1.1, 0.95, length(d.sub(vec2(0.12, 0.35)))).mul(there)))
-        ground.assign(mix(ground, mix(ground, u.uPebble, 0.8), falloff(1, 0.85, r).mul(there)))
+        ground.assign(mix(ground, mix(ground, mix(u.uPebbleEarth, u.uPebble, beach), 0.8), falloff(1, 0.85, r).mul(there)))
 
         // Damp ground along the waterline, its upper edge a lazy hand-drawn wave.
         const edge = u.uWetTop.add(sin(p.x.mul(0.85)).mul(0.05)).add(sin(p.x.mul(2.1).add(p.y)).mul(0.03))

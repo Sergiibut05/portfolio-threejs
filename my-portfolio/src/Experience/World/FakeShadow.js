@@ -22,7 +22,7 @@ import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
  */
 const hideFromOutline = (object) => object.layers.set(FX_NO_OCCLUDE_LAYER)
 
-function createShadowTexture(size = 64) {
+export function createShadowTexture(size = 64) {
     const canvas = document.createElement('canvas')
     canvas.width = size
     canvas.height = size

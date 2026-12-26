@@ -10,14 +10,17 @@ import * as THREE from 'three'
  * sit while the idle clip keeps breathing underneath it. Blend it in with a
  * weight and the dog stands up and sits down smoothly.
  *
- * The deltas were solved offline against `idle` at t=0, in terms of the world
- * pitch each bone should hold once seated:
+ * The deltas were solved against `idle` at t=0, in terms of the world pitch
+ * each bone should hold once seated:
  *
- *   spine        body -33°, and NOTHING else in the torso
- *   neck         neck0 -19.8°, neck1 -8.9°, head 0°  (head ends up level)
- *   front legs   top0 -16.2°, top1 0°  → vertical again, as when standing
- *   hind legs    femur -73°, tibia -46°, metatarsus -88.5°, rolled away from
- *                the midline by 3° / 7° / 1° — femur, tibia, metatarsus
+ *   spine        body -43°, and NOTHING else in the torso
+ *   neck, front legs   counter-pitched, so the head stays level and the legs
+ *                vertical, as when standing
+ *   hind legs    femur -73°, then tibia and metatarsus solved on the
+ *                SKINNED paws: heel and toe of both feet 3 mm into the ground,
+ *                right one started from the mirror of the left. The first pose
+ *                (body -33°) was solved on bones: its right foot hung 2-4 cm in
+ *                the air and the rump 4 cm, which read as a floating dog.
  *
  * This is a STYLISED dog, and the hind legs are where that matters. Two things
  * were tried and rejected on the way here:
@@ -51,31 +54,29 @@ import * as THREE from 'three'
  *   2. Spread a counter-rotation over the joints that have one. Pinning the
  *      front legs upright in a single 45° twist at the shoulder wrung the
  *      upper leg like a candy wrapper; half at top0 and half at top1 does not.
- *   3. Do not drop the hips all the way to the floor. At -45° the hip sat 5
- *      rig units up, and femur + tibia had to double back on themselves to
- *      fit — the thigh collapsed into a lump with the shank poking out of it
- *      like a stick. -33° leaves the hip at 9.5, which the leg folds into
- *      cleanly, and the rump still reads as resting.
+ *   3. Do not drop the hips much further. The thighs touch down at -43°; past
+ *      that femur and tibia double back on themselves and the thigh collapses
+ *      into a lump with the shank poking out of it like a stick.
  *
  * Because the deltas are LOCAL they are independent of the hierarchy and of
  * where the idle clip happens to be — the pose reads identically at any point
  * in the loop.
  */
 export const SIT_POSE = {
-    body: [-0.284015, 0.000000, 0.000000, 0.958820],
-    neck0: [0.114928, 0.001340, 0.000478, 0.993373],
-    neck1: [0.094966, 0.001233, 0.000801, 0.995479],
-    head0: [0.077551, 0.002427, -0.000183, 0.996985],
-    leg_front_left_top0: [-0.033977, 0.141448, -0.013348, 0.989272],
-    leg_front_right_top0: [-0.038381, -0.140266, 0.013874, 0.989272],
-    leg_front_left_top1: [0.135069, -0.039843, 0.004689, 0.990024],
-    leg_front_right_top1: [0.133868, 0.042943, -0.009404, 0.990024],
-    leg_hind_left_top1: [-0.341711, -0.007599, -0.027545, 0.939371],
-    leg_hind_right_top1: [-0.341788, -0.020187, 0.018876, 0.939371],
-    leg_hind_left_bot0: [0.234539, -0.001626, -0.025242, 0.971778],
-    leg_hind_right_bot0: [0.234554, 0.023125, 0.009897, 0.971778],
-    leg_hind_left_ankle: [-0.322795, -0.026047, 0.169899, 0.930731],
-    leg_hind_right_ankle: [-0.324646, 0.033503, -0.164995, 0.930731]
+    body: [-0.366509, 0.000000, 0.000000, 0.930438],
+    neck0: [0.201059, 0.002322, 0.000837, 0.979561],
+    neck1: [0.094968, 0.001233, 0.000801, 0.995504],
+    head0: [0.077552, 0.002427, -0.000183, 0.996993],
+    leg_front_left_top0: [-0.033976, 0.141445, -0.013348, 0.989251],
+    leg_front_right_top0: [-0.038380, -0.140264, 0.013874, 0.989257],
+    leg_front_left_top1: [0.217310, -0.063914, 0.007827, 0.973971],
+    leg_front_right_top1: [0.215365, 0.068938, -0.015359, 0.973975],
+    leg_hind_left_top1: [-0.258526, -0.005612, -0.027512, 0.965579],
+    leg_hind_right_top1: [-0.258651, -0.017074, 0.020706, 0.965553],
+    leg_hind_left_bot0: [0.700052, 0.050038, -0.022000, 0.711938],
+    leg_hind_right_bot0: [0.594537, -0.040576, 0.040340, 0.801955],
+    leg_hind_left_ankle: [-0.760250, -0.070286, 0.310287, 0.566444],
+    leg_hind_right_ankle: [-0.613042, 0.071346, -0.304960, 0.725305]
 }
 
 /**
@@ -83,7 +84,7 @@ export const SIT_POSE = {
  * and pitching the spine lifts the whole contact plane. Multiply by the model's
  * scale and lower the model by that much, or the dog hovers.
  */
-export const SIT_RIG_LIFT = 14.23
+export const SIT_RIG_LIFT = 18.8
 
 /** Exponential blend rate for standing up / sitting down. */
 export const SIT_BLEND_SPEED = 7

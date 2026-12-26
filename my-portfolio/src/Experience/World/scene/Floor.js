@@ -1084,7 +1084,9 @@ export function createDefaultFloorUniforms() {
         uWetTint: uniform(new THREE.Color(0.78, 0.64, 0.58)),
         uPebbleScale: uniform(1.1),
         uPebbleAmount: uniform(0.32),
+        // Sand / earth: the pale one of the beach read as white on the ochre.
         uPebble: uniform(new THREE.Color(0.95, 0.80, 0.56)),
+        uPebbleEarth: uniform(new THREE.Color(0.90, 0.665, 0.31)),
         uPebbleShade: uniform(new THREE.Color(0.80, 0.70, 0.62)),
 
         // Grass mask (UV-baked). Narrow: the ragged border of grassMaskAt.

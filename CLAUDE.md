@@ -69,7 +69,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 - Material que NO debe curvarse (cielo, fondos lejanos): `material.flatWorld = true`.
 - Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
-- La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m).
+- La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m). El aura del área social es un anillo de 5 m de ancho y necesita sus 12 divisiones radiales por lo mismo.
 - CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
 - En el fragment, `positionLocal` y `positionWorld` llegan YA curvados (son varyings con el valor final del vertex). Un efecto que dependa de la forma (la altura dentro de la llama de Fire, el ruido de la corteza, el patrón del balón) debe leer `positionGeometry` o un `varying()` propio construido desde ella; si no, se desliza o desaparece al moverse el jugador. Por lo mismo, las PointLights se curvan en el shader (`DefaultLighting`).
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
@@ -123,6 +123,12 @@ Rig Mixamo (`human-walk-meshopt.glb`): solo los huesos `mixamorig*` tienen pesos
 - **Tarareo** (`musicNotes.isSinging`): el idle cede a `happy` original + `happy` con la cabeza nivelada, mezclados por la elevación de la cámara sobre la cabeza (≥25° original, ≤5° nivelada). Son capas de la acción idle (`_idleLayers`, `_crossFade`): entran y salen con ella y sus `.weight` suman 1.
 - **Sentado en el suelo** tras `groundSitAfter` s quieto: `static/models/human/sit-ground.json` (`AnimationClip.toJSON`, 15 fps, 5 KB gzip), horneado de "Sit Ground Idle" de Mesh2Motion (Quaternius, CC0): retarget por rotaciones de mundo, espalda enderezada (curvatura media de Spine/Spine1/Spine2 un 70 % hacia el bind: encorvada parecía gordo), recostado 32° más que el original repartido entre los tres huesos (40/30/30), IK de brazos rectos hacia el suelo detrás de la cadera (no llegan del todo: brazos cortos), manos planas, cabeza a +12°, movimiento ×1,6. Herramienta: `sitlab.js` del laboratorio de animación (no está en el repo). Las manos sobre los muslos se probaron y quedaban como puños pegados a la cadera.
 - Un clip derivado o importado debe conservar `mixamorigHips.position` **en el marco de los clips** (y ≈ 0,3 de pie): el bind pose del skin vive en otra escala (mide 2,0 de alto frente a 1,13) y `skeleton.pose()` no devuelve la pose de reposo de los clips. Una pista que falta hace que el mixer mezcle hacia el estado del nodo: salto en cada crossfade.
+
+## Perro
+
+- Altura: siempre la del campo (`getPitchBBox`), nunca `character.groundY` (fondo de la cápsula física, ~4 cm por encima del suelo dibujado). `DOG_FOOT_LIFT` está medido sobre las patas con piel en cada clip.
+- Sentado (`DogSitPose.js`): deltas resueltos sobre los vértices de las patas, no sobre los huesos. Si se tocan, comprobar que talón y punta de los dos pies traseros quedan a ~−3 mm.
+- Sombra de contacto propia (`_buildContactShadow`): la del sol está tan difuminada que la suya se pierde.
 
 ## Optimización para Rendimiento
 

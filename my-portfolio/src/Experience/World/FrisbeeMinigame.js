@@ -271,7 +271,11 @@ export default class FrisbeeMinigame {
         this._pickTarget(character)
         const handBone = character.getRightHandBone()
         if (handBone) this.flightController.attachToHand(handBone)
-        this.dog.show(character.position, this.aimYaw, character.groundY)
+        // On the pitch surface, not at character.groundY: that is the bottom of
+        // the physics capsule, which rides ~4 cm above the drawn ground.
+        const bbox = this.experience.world.getPitchBBox?.()
+        const groundY = bbox ? (bbox.min.y + bbox.max.y) * 0.5 : character.groundY
+        this.dog.show(character.position, this.aimYaw, groundY)
     }
 
     // Show the aim UI + balloon and start the wind-up (after the reveal).
