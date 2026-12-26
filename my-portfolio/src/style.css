@@ -735,6 +735,7 @@ body:has(.cloud-btn.ready:hover) .dog-tail {
     transition: clip-path 1.15s cubic-bezier(0.5, 0, 0.7, 0.75) 0.3s;
 }
 .cloud-transition.is-closing { background: #000000; }
+.cloud-transition.is-closing.to-paper { background: #fbf4e2; }
 .cloud-transition.is-closing .loading-scene { clip-path: circle(0% at 50% 50%); }
 
 /* Narrow/portrait screens. */
@@ -2338,6 +2339,21 @@ body.is-in-world .quality-fab.hud-icon.map-fab:active
     visibility: visible;
     pointer-events: auto;
     transition: opacity 0.18s ease, visibility 0s;
+}
+
+/* With the intro (Experience/Intro): its paper instead of black, and the mark
+   only if it could not start. .is-open clears the paper for the throw, because
+   the hole in the intro's canvas has to show the world and not this. */
+.boot-screen.is-paper { background: #fbf4e2; }
+.boot-screen.is-paper .boot-mark { fill: #1d4232; }
+.boot-screen.is-playing .boot-mark { visibility: hidden; }
+.boot-screen.is-open { background: none; }
+.intro-canvas
+{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
 }
 
 .boot-mark

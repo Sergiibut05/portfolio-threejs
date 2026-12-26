@@ -99,6 +99,17 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 `World/ui/projectsData.js`: `PROJECTS` va por ÍNDICE con los tres puestos 3D (no reordenar ni intercalar) y `AI_PROJECTS` sale solo en el Quick Overview (pestaña «IA y Big Data»). El overview las junta en una sola lista con `group`; cambiar de pestaña oculta filas, así cada proyecto conserva su índice y las habilidades (`skillEvidence`) pueden abrirlo desde la otra pestaña (`_showProject`). Los textos en español viven en los datos y los ingleses en `locales/en.js` (por id o por posición). El vídeo de las elecciones es una animación hecha con las 20.000 simulaciones del repositorio del modelo; el sísmico, el panel real con una respuesta guardada de su API.
 
+## Entrada al mundo (`Experience/Intro/`)
+
+Al pulsar «Explorar», la portada se cierra sobre papel crema; el frisbee rodea el nombre dejando una liana, el perro de la portada lo atrapa y lo lanza a cámara, y el último anillo del disco es un agujero al mundo real. Tapa la carga: se construye la isla mientras vuela.
+
+- Se dibuja en un **worker** (`intro.worker.js`, OffscreenCanvas 2D): `world.build()` y la compilación de shaders bloquean el hilo principal segundos enteros, y aquí sigue a 60 fps. `Intro.js` es el lado de la página (mensajes `ready`, `drawing`, `resting`, `covered`, `done`, todos con límite de tiempo).
+- `introScene.js`: `draw(t)` es función del tiempo, sin estado. El perro **espera con el disco en la boca** hasta `release(t)`, así que cubre una carga de cualquier duración (parpadea, respira y las letras dan saltitos).
+- `startExperience()` calienta los shaders solo a partir de `resting`: un tirón de GPU en pleno vuelo se vería. Desde el lanzamiento hasta `covered` la isla no se dibuja, para dejarle la GPU al disco.
+- Tamaño: `unit` en `resize` (74 % del alto; en vertical, 95 % del ancho con una liana más redonda).
+- Las letras son contornos de Fredoka (`letters.js`), no una fuente. Si cambia el nombre hay que volver a sacarlos.
+- Sin OffscreenCanvas, con `prefers-reduced-motion` o si algo falla: pantalla con la hoja latiendo e iris negro, como antes (`_openWithIris`).
+
 ## Suelo: tierra y arena
 
 Punto medio entre dibujo y material: **tres tonos cercanos con borde suave** (`uGroundEdge` 0,1) y una textura muy tenue encima (`uGroundDabs`, `uGroundGrain`, 0,09). Se probaron los dos extremos: manchas difusas con mucho grano parecían una foto al lado de la hierba, y tonos planos con borde duro (0,012) quedaban demasiado cartoon. Las piedrecitas pintadas gustan: conservarlas.
@@ -233,6 +244,7 @@ my-portfolio/src/
 └── Experience/
     ├── Experience.js            # Singleton orchestrator
     ├── Camera.js, Renderer.js, CoverScene.js, Preloader.js, sources.js
+    ├── Intro/                   # Entrada al mundo: worker, dibujo y letras
     ├── Utils/                   # Time, Sizes, Quality, DynamicResolution, Resources,
     │                            # Debug (#debug), StatsOverlay (#stats), AudioManager,
     │                            # MobileControls, GamepadControls, i18n…

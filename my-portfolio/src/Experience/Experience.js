@@ -21,6 +21,7 @@ import MoveHint from './World/ui/MoveHint.js'
 import FrameSpy from './Utils/FrameSpy.js'
 import LoadSpy from './Utils/LoadSpy.js'
 import CoverScene from './CoverScene.js'
+import Intro from './Intro/Intro.js'
 import { installCurvedWorld, setCurvedScene, updateCurveOrigin, curvedWorldDebug, curvedWorldSettings } from './World/scene/CurvedWorld.js'
 
 let instance = null
@@ -360,6 +361,8 @@ export default class Experience {
                 this.startExperience()
             }, { once: true })
         }
+        // Loads its worker now, so that it can start the moment it is asked to.
+        this.intro = Intro.create(this.bootScreen)
         // Someone may already be reading the overview — let its Explore CTAs go live.
         this.overview?.setWorldReady(true)
     }
@@ -383,6 +386,10 @@ export default class Experience {
         // Nothing expensive has started yet, so this thread is free and the
         // move is smooth; the boot screen then fades in over the zoomed hills.
         // Skipped from the Quick Overview, where the hills are not on screen.
+        // It closes onto the intro's paper, or onto black where there is none.
+        const intro = this.intro
+        this.cloudTransition?.classList.toggle('to-paper', !!intro)
+        this.bootScreen?.classList.toggle('is-paper', !!intro)
         await this.coverScene?.leave({ skip: this.overview?.isOpen === true })
 
         // ── The boot screen goes up FIRST, and gets a frame to paint ──────
@@ -392,6 +399,13 @@ export default class Experience {
         // shape, which is worse than the frozen sky it replaced.
         this.bootScreen?.classList.add('is-visible')
         this.bootScreen?.setAttribute('aria-hidden', 'false')
+        await this._nextPaint()
+
+        // The frisbee takes off now and plays over everything below, on its own
+        // thread. If it cannot, the mark beats on the same screen instead.
+        this.bootScreen?.classList.add('is-playing')
+        const playing = intro ? await intro.start() : false
+        this.bootScreen?.classList.toggle('is-playing', playing)
         await this._nextPaint()
 
         // Reveals the world-only chrome (the map button); the start screen has
@@ -432,8 +446,11 @@ export default class Experience {
         this.loadSpy?.mark('personaje de pie')
 
         this.ready = true
-        this.renderer.setIrisTransitionEnabled(true)
+        this.renderer.setIrisTransitionEnabled(!playing)
         this.renderer.setIrisTransitionSize(0.0)
+        // Compiling stalls the GPU, and the intro is drawn with that same GPU:
+        // wait for the dog to have the disc, when a stall has little to stop.
+        if (playing) await intro.until('resting', 8000)
         await this.warmUpBehindIris()
 
         // Put the camera exactly where it belongs, in one step, while the
@@ -452,6 +469,59 @@ export default class Experience {
         this.camera.setMode('follow')
         this.camera.update()
 
+        if (playing) await this._openWithIntro(intro)
+        else await this._openWithIris()
+        intro?.destroy()
+        this.intro = null
+
+        // Only now, with the iris out of the way and the island fully visible,
+        // is there room to say anything -- and the one thing worth saying is
+        // how to walk. It leaves on the first keypress. See ui/MoveHint.js.
+        this.moveHint = new MoveHint()
+        this.moveHint.show()
+
+        // Frame profiler, off unless asked for. `#spy` in the URL starts it
+        // immediately; otherwise it waits on window.frameSpy.start(). See
+        // Utils/FrameSpy.js -- it exists to name whoever is behind the one-off
+        // hitch a couple of seconds into the first walk.
+        this.frameSpy = new FrameSpy(this)
+        window.frameSpy = this.frameSpy
+        if (window.location.hash.includes('spy')) this.frameSpy.start()
+    }
+
+    /**
+     * The dog throws the disc at the camera and its last ring opens onto the
+     * island. The intro's canvas is cut through there, so what shows is the
+     * real world underneath and not a picture of it.
+     */
+    async _openWithIntro(intro) {
+        // Same reasons as with the iris: let the first, slowest frames of the
+        // island go by where nobody can see them.
+        this._sceneCovered = false
+        await this._nextPaint()
+        this.loadSpy?.finish()
+        await this._waitForSteadyFrames()
+
+        // And then stop drawing it again until the disc fills the screen, so
+        // the throw has the whole GPU to itself.
+        this._sceneCovered = true
+        this.bootScreen?.classList.add('is-open')
+        intro.throwDisc()
+        await intro.until('covered', 3000)
+        this._sceneCovered = false
+        // Settles back as the hole opens. On the element, not on the camera:
+        // it is free, and the camera is already where it has to be.
+        this.canvas.animate?.(
+            [{ transform: 'scale(1.22)' }, { transform: 'scale(1)' }],
+            { duration: 1300, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' }
+        )
+        await intro.until('done', 3000)
+        this.bootScreen?.classList.remove('is-visible')
+        this.bootScreen?.setAttribute('aria-hidden', 'true')
+    }
+
+    /** Without the intro: a black iris, straight out of the boot screen. */
+    async _openWithIris() {
         // Hand over. The iris underneath is already solid black, so the mark
         // simply fades out over it and the hole opens in the same black --
         // there is no seam between the two screens to notice.
@@ -487,20 +557,6 @@ export default class Experience {
         await this.animateValue(holeSize, shrinkSize, 150, (v) => this.renderer.setIrisTransitionSize(v))
         await this.animateValue(shrinkSize, 1.35, 1650, (v) => this.renderer.setIrisTransitionSize(v))
         this.renderer.setIrisTransitionEnabled(false)
-
-        // Only now, with the iris out of the way and the island fully visible,
-        // is there room to say anything -- and the one thing worth saying is
-        // how to walk. It leaves on the first keypress. See ui/MoveHint.js.
-        this.moveHint = new MoveHint()
-        this.moveHint.show()
-
-        // Frame profiler, off unless asked for. `#spy` in the URL starts it
-        // immediately; otherwise it waits on window.frameSpy.start(). See
-        // Utils/FrameSpy.js -- it exists to name whoever is behind the one-off
-        // hitch a couple of seconds into the first walk.
-        this.frameSpy = new FrameSpy(this)
-        window.frameSpy = this.frameSpy
-        if (window.location.hash.includes('spy')) this.frameSpy.start()
     }
 
     waitMs(ms) {
