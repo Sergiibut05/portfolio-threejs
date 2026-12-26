@@ -206,21 +206,6 @@ export default class ProjectModal {
             const hlLabel = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
             hlLabel.textContent = t('project.highlights')
             this.content.appendChild(hlLabel)
-        } else if (project.figures?.length) {
-            // No prose for this one: its numbers say it.
-            const label = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
-            label.textContent = t('project.figures')
-            this.content.appendChild(label)
-            const figures = _el('dl', 'fz-proj-figures')
-            for (const f of project.figures) {
-                const cell = _el('div', 'fz-proj-figure')
-                const value = _el('dd'), name = _el('dt')
-                value.textContent = f.value
-                name.textContent = f.label
-                cell.append(value, name)
-                figures.appendChild(cell)
-            }
-            this.content.appendChild(figures)
         }
 
         for (const h of highlights) {

@@ -274,38 +274,6 @@
     color: var(--fz-ink);
 }
 
-/* A project told in numbers instead of highlights. */
-.fz-proj-figures {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin: 0;
-}
-
-.fz-proj-figure {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 14px 12px;
-    border-radius: 16px;
-    background: var(--fz-green-50);
-    border: 1.5px solid var(--fz-green-100);
-}
-
-.fz-proj-figure dd {
-    margin: 0;
-    font-family: var(--fz-font-title);
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 1.1;
-}
-
-.fz-proj-figure dt {
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.35;
-}
-
 /* Key terms pop without shouting: heavier weight + a touch darker */
 .fz-proj-point-text strong {
     font-weight: 800;

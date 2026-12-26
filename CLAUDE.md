@@ -130,13 +130,12 @@ El dibujo del mapa (`static/images/map/world-map.webp`, 1024 px; el mismo archiv
 
 `World/ui/projectsData.js`: `PROJECTS` va por ÍNDICE con los tres puestos 3D (no reordenar ni intercalar) y `AI_PROJECTS` es la otra lista («IA y Big Data»). El overview las junta en una sola lista con `group`; cambiar de pestaña oculta filas, así cada proyecto conserva su índice y las habilidades (`skillEvidence`) pueden abrirlo desde la otra pestaña (`_showProject`). Los textos en español viven en los datos y los ingleses en `locales/en.js` (por id o por posición). El vídeo de las elecciones es una animación hecha con las 20.000 simulaciones del repositorio del modelo; el sísmico, el panel real con una respuesta guardada de su API.
 
-
 En el mundo los tres tablones enseñan una lista cada vez (`STAND_COLLECTIONS`: por hueco, la imagen y el proyecto; un hueco vacío es la página «Más en GitHub», pintada en un canvas):
 
 - El interruptor (`ProjectLabels.js`, un poste con una tabla por lista, entre los dos primeros tablones) las cambia. Hasta que el jugador lo usa cambian solas cada 9 s, solo si está a entre 4,4 y 24 m. Verde = web y apps, violeta = IA: placa sobre cada tablón, tabla activa del interruptor y etiqueta del panel.
 - La imagen gira en 14 lamas verticales en el shader (`_pageMaterial`), dos lecturas. Las páginas del tablón son 960×640, sRGB y `flipY = false`, todas iguales: el material intercambia texturas sin recompilar.
 - La cámara mira al norte: una segunda fila enfrente se vería por detrás. Un cuarto proyecto de una lista va en otra lista, no en otro tablón.
-- Un proyecto sin `highlights` enseña sus `figures` en el panel.
+- El panel del mundo cuenta cada proyecto con sus `highlights`; las `figures` son solo del overview (en el panel, en tres columnas, sobraban). Los de IA salen de los README de sus repositorios.
 
 ## Entrada al mundo (`Experience/Intro/`)
 

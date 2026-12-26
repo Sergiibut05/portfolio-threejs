@@ -148,6 +148,12 @@ export const AI_PROJECTS = [
             imageSm: '/models/carts/seismic-sm.webp',
             video: { webm: '/models/carts/seismic.webm', mp4: '/models/carts/seismic.mp4' }
         },
+        // Sacado del README del repositorio, como el del modelo electoral.
+        highlights: [
+            'Siete servicios en Docker: dos productores en Python leen **USGS y EMSC** cada minuto, **Kafka** mueve los eventos y acaban en un panel **Angular** con mapa plano y globo 3D.',
+            '**PySpark** reconoce el mismo terremoto en las dos redes (hasta 30 segundos y 100 km de diferencia), así que en el panel sale **una sola vez**.',
+            '**Aguanta caídas sin perder ni duplicar eventos**: nada se da por enviado hasta que Kafka y PostgreSQL lo confirman. Probado cortando la fusión a mitad de un lote.'
+        ],
         figures: [
             { value: '2', label: 'fuentes en directo, USGS y EMSC' },
             { value: '7', label: 'servicios en Docker' },
@@ -170,6 +176,11 @@ export const AI_PROJECTS = [
             imageSm: '/models/carts/elections-sm.webp',
             video: { webm: '/models/carts/elections.webm', mp4: '/models/carts/elections.mp4' }
         },
+        highlights: [
+            'Un modelo bayesiano en **PyMC** junta 107 encuestas, **estima el sesgo de cada encuestadora** a partir de los datos y cuenta con que puedan fallar todas a la vez.',
+            '**20.000 noches electorales** con las reglas de verdad: 52 provincias, D’Hondt y umbral del 3 %. Con los votos de 2023, el reparto da **los 350 escaños oficiales**.',
+            'Puesto a prueba con 2023 y solo lo que se sabía entonces: los 12 partidos cayeron **dentro de su rango probable**, aunque se quedó corto con el PSOE.'
+        ],
         figures: [
             { value: '107', label: 'encuestas' },
             { value: '28', label: 'encuestadoras' },

@@ -155,11 +155,21 @@ export default {
                 seismic: {
                     figures: ['live sources, USGS and EMSC', 'services in Docker', 'between calls to each source'],
                     tagline: 'Earthquakes in real time: Kafka and PySpark merge two seismic networks onto a 3D globe',
+                    highlights: [
+                        'Seven services in Docker: two Python producers read **USGS and EMSC** every minute, **Kafka** moves the events and they end up in an **Angular** dashboard with a flat map and a 3D globe.',
+                        '**PySpark** recognises the same earthquake in both networks (up to 30 seconds and 100 km apart), so the dashboard shows it **only once**.',
+                        '**It survives crashes without losing or repeating events**: nothing counts as sent until Kafka and PostgreSQL confirm it. Tested by killing the merge halfway through a batch.'
+                    ],
                     links: ['Watch the demo', 'Code on GitHub']
                 },
                 elections: {
                     figures: ['polls', 'pollsters', 'simulated elections'],
                     tagline: 'A Bayesian model that pools the polls, corrects their bias and simulates election night',
+                    highlights: [
+                        'A Bayesian model in **PyMC** pools 107 polls, **estimates each pollster’s bias** from the data and allows for all of them being wrong at once.',
+                        '**20,000 election nights** under the real rules: 52 provinces, D’Hondt and the 3% threshold. Given the 2023 votes, it returns **the 350 official seats**.',
+                        'Tested on 2023 with only what was known at the time: all 12 parties landed **inside their likely range**, although it fell short on the PSOE.'
+                    ],
                     links: ['Open in Colab', 'Code on GitHub']
                 }
             }
@@ -565,7 +575,6 @@ export default {
         project: {
             close: 'Close',
             screenshot: 'Screenshot {n}',
-            figures: 'In numbers',
             moreTitle: 'More on GitHub',
             moreText: 'The rest of my repositories, with the code in the open',
             moreLink: 'Open GitHub',

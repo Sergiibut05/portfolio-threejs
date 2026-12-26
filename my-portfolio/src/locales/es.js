@@ -390,7 +390,6 @@ export default {
         project: {
             close: 'Cerrar',
             screenshot: 'Captura {n}',
-            figures: 'En cifras',
             moreTitle: 'Más en GitHub',
             moreText: 'El resto de mis repositorios, con el código a la vista',
             moreLink: 'Abrir GitHub',
