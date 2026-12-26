@@ -4,7 +4,7 @@ atlas: 6 x 5 cells of 128 px, the 24 brush strokes in the four bottom rows and
 6 curls in the top one (cells 24-29 of PictorialTrees.js). Only the top row is
 redrawn, so it can be run again after changing CURLS.
 
-  python3 tools/leaf-curls.py static/texture/foliage/hojas-pinceladas-ovillos.png
+  python3 tools/leaf-curls.py static/texture/foliage/hojas-pinceladas-ovillos.webp
 """
 import math, sys
 from PIL import Image, ImageDraw
@@ -64,5 +64,6 @@ assert atlas.size == (6 * CELL, 5 * CELL), atlas.size
 atlas.paste(0, (0, 0, 6 * CELL, CELL))
 for i, c in enumerate(CURLS):
     atlas.paste(curl(*c, seed=i * 1.9 + 0.4), (i * CELL, 0))
-# 16 greys are plenty for a coverage mask cut at 0.5, and half the file
-atlas.quantize(16).save(path, optimize=True)
+# 16 greys are plenty for a coverage mask cut at 0.5, and half the file. Saved
+# as RGB: Safari's WebGPU uploads a palette PNG as black.
+atlas.quantize(16).convert('RGB').save(path, lossless=True, quality=100, method=6)

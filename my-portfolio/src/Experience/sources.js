@@ -553,11 +553,12 @@ const allSources = [
 
     // ─── Leaf brush strokes (PictorialTrees) ─────────────────────
     // 24 brush strokes from arbol_pictorico.blend plus a top row of 6 curls
-    // (tools/leaf-curls.py): 6×5, coverage only.
+    // (tools/leaf-curls.py): 6×5, coverage only. Never a palette PNG: Safari's
+    // WebGPU uploads those as black, and every leaf vanished on the iPhone.
     {
         name: 'treeLeafAtlas',
         type: 'texture',
-        path: '/texture/foliage/hojas-pinceladas-ovillos.png',
+        path: '/texture/foliage/hojas-pinceladas-ovillos.webp',
         modifier: (texture) => {
             texture.colorSpace = THREE.NoColorSpace
             texture.wrapS = THREE.ClampToEdgeWrapping
