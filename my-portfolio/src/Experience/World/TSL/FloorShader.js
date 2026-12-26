@@ -146,9 +146,9 @@ export const groundField = (uniforms, wp, height) => Fn(() => {
 const beachAt = (u, p) => smoothstep(u.uBeachStartZ, u.uBeachEndZ, p.y).mul(u.uBeachStrength)
 
 /**
- * Bare ground: ochre earth inland, golden sand at the lake. Three flat tones
- * cut from the baked `field` (see groundField), a few painted pebbles, and a
- * damp band along the water, also with a clean edge.
+ * Bare ground: ochre earth inland, golden sand at the lake. Three close
+ * tones cut with a soft edge from the baked `field` (see groundField), a faint
+ * texture over them, a few painted pebbles, and a damp band along the water.
  *
  * `field` is null for what has no bake behind it (the sand castle): the base
  * tone alone. `soft` is how much the field changes across a pixel; it widens
@@ -157,7 +157,7 @@ const beachAt = (u, p) => smoothstep(u.uBeachStartZ, u.uBeachEndZ, p.y).mul(u.uB
  * Heights are read before the planet curve (positionGeometry): the curved ones
  * move with the player and the damp band would crawl.
  *
- * One fetch, for the pebbles. The field came with the lawn's tone.
+ * Three fetches, for the dabs, the grain and the pebbles. The field came with the lawn's tone.
  */
 const dirtPalette = (uniforms, field = null, soft = float(0)) => {
     const wp = vertexStage(positionWorld)
@@ -176,6 +176,13 @@ const dirtPalette = (uniforms, field = null, soft = float(0)) => {
             mix(mix(u.uEarthDark, u.uSandDark, beach), base, toMid),
             mix(u.uEarthLight, u.uSandLight, beach), toLight).toVar()
 
+        // A breath of texture over the tones, so large areas are painted, not
+        // filled: faint dabs a hand or two across, and close by a fine grain.
+        const dist = length(cameraPosition.sub(wp)).toVar()
+        const dab = softNoise(vec2(p.x.mul(0.82).sub(p.y.mul(0.57)), p.x.mul(0.57).add(p.y.mul(0.82))).mul(2.4))
+        const grain = softNoise(p.mul(32)).x.sub(0.5).mul(falloff(18, 5, dist))
+        ground.mulAssign(dab.x.add(dab.y).sub(1).mul(u.uGroundDabs).add(grain.mul(u.uGroundGrain)).add(1))
+
         // Pebbles: at most one per cell, kept clear of the cell's edge so none
         // is cut. A flat pale blob with a darker underside, like a dab of paint.
         const cellUv = p.mul(u.uPebbleScale).toVar()
@@ -184,7 +191,7 @@ const dirtPalette = (uniforms, field = null, soft = float(0)) => {
         const d = fract(cellUv).sub(h.xy.mul(0.7).add(0.15)).div(size)
             .mul(vec2(1, h.x.mul(0.5).add(1))).toVar()
         const there = step(float(1).sub(u.uPebbleAmount), h.z)
-            .mul(falloff(26, 14, length(cameraPosition.sub(wp))))
+            .mul(falloff(26, 14, dist))
         const r = length(d)
         ground.assign(mix(ground, ground.mul(u.uPebbleShade), falloff(1.1, 0.95, length(d.sub(vec2(0.12, 0.35)))).mul(there)))
         ground.assign(mix(ground, mix(ground, u.uPebble, 0.8), falloff(1, 0.85, r).mul(there)))

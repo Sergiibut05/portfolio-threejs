@@ -335,7 +335,7 @@ export default class Floor {
      * download and always matches the live uniforms and this load's noise.
      *
      * The RGB is the grass. The alpha is the drawing of the bare ground as a
-     * smooth field that the floor cuts into flat tones (see groundField).
+     * smooth field that the floor cuts into three tones (see groundField).
      *
      * Drawn with a full-screen quad, the same way three's post passes write
      * their targets, so a texel is written and read through the same UV and
@@ -916,6 +916,8 @@ export default class Floor {
         ground.add(u.uGroundStop1, 'value', 0, 1, 0.01).name('Umbral oscuro→base')
         ground.add(u.uGroundStop2, 'value', 0, 1, 0.01).name('Umbral base→claro')
         ground.add(u.uGroundEdge, 'value', 0, 0.2, 0.002).name('Suavidad del borde')
+        ground.add(u.uGroundDabs, 'value', 0, 0.4, 0.01).name('Pinceladas')
+        ground.add(u.uGroundGrain, 'value', 0, 0.4, 0.01).name('Grano')
         const redraw = () => this._bakeGrassPalette()
         ground.add(u.uGroundScale, 'value', 0.05, 1, 0.01).name('Tierra: tamaño manchas').onFinishChange(redraw)
         ground.add(u.uRippleSpacing, 'value', 0.5, 4, 0.05).name('Arena: entre ondas (m)').onFinishChange(redraw)
@@ -1056,14 +1058,14 @@ export function createDefaultFloorUniforms() {
         // Share of the ambient occlusion the lawn (ground and tufts) receives.
         uGrassAo: uniform(0.35),
 
-        // Bare ground: three flat tones each, linear values. See dirtPalette
+        // Bare ground: three close tones each, linear values. See dirtPalette
         // in FloorShader.js.
-        uEarthDark: uniform(new THREE.Color(0.665, 0.375, 0.075)),
+        uEarthDark: uniform(new THREE.Color(0.70, 0.405, 0.085)),
         uEarthMid: uniform(new THREE.Color(0.755, 0.45, 0.10)),
-        uEarthLight: uniform(new THREE.Color(0.85, 0.54, 0.155)),
-        uSandDark: uniform(new THREE.Color(0.79, 0.435, 0.16)),
+        uEarthLight: uniform(new THREE.Color(0.81, 0.505, 0.133)),
+        uSandDark: uniform(new THREE.Color(0.834, 0.473, 0.182)),
         uSandMid: uniform(new THREE.Color(0.90, 0.53, 0.215)),
-        uSandLight: uniform(new THREE.Color(0.97, 0.635, 0.31)),
+        uSandLight: uniform(new THREE.Color(0.942, 0.593, 0.272)),
         // Where earth turns into sand (world Z, across the lake's edge).
         uBeachStartZ: uniform(36.0),
         uBeachEndZ: uniform(41.0),
@@ -1072,14 +1074,16 @@ export function createDefaultFloorUniforms() {
         uGroundScale: uniform(0.34),
         uGroundStop1: uniform(0.4),
         uGroundStop2: uniform(0.62),
-        uGroundEdge: uniform(0.012),
+        uGroundEdge: uniform(0.1),
+        uGroundDabs: uniform(0.09),
+        uGroundGrain: uniform(0.09),
         uRippleSpacing: uniform(1.3),       // m between ridges
         uRippleWidth: uniform(0.095),        // of a ridge's stroke, as a share of that
         uRippleWarp: uniform(1.6),
         uWetTop: uniform(0.0),              // height where the damp band starts
         uWetTint: uniform(new THREE.Color(0.78, 0.64, 0.58)),
         uPebbleScale: uniform(1.1),
-        uPebbleAmount: uniform(0.22),
+        uPebbleAmount: uniform(0.32),
         uPebble: uniform(new THREE.Color(0.95, 0.80, 0.56)),
         uPebbleShade: uniform(new THREE.Color(0.80, 0.70, 0.62)),
 
