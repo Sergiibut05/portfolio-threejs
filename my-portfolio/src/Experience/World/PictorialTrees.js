@@ -195,7 +195,7 @@ export default class PictorialTrees {
         this.uniforms = {
             time: uniform(0),
             sunGain: uniform(0.42),   // how much facing the sun moves a leaf along its ramp
-            curlLight: uniform(0.3),  // the loose curls: how much further up the ramp they sit
+            curlLight: uniform(0.15), // the loose curls: how much further up the ramp they sit
             leafGain: uniform(1.3),   // albedo scale after the ramp (Lambert takes ~1/π of it back)
             windStrength: uniform(0.03),
             shadowOffset: uniform(1.4),

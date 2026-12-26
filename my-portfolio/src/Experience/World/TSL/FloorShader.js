@@ -4,7 +4,7 @@
  * Replica del material híbrido de Blender que mezcla:
  *   1. **Grass** (tres verdes planos en manchas de ruido Perlin, estilo Petit Planet;
  *      horneado por Floor y compartido con las matas de Grass.js)
- *   2. **Dirt / sand** (Voronoi estilizado, mismos colores que GroundShader)
+ *   2. **Dirt / sand** (tierra ocre y arena dorada pintadas, ver dirtPalette)
  *   3. **Slabs overlay** (textura tileada de baldosas modulando en multiply)
  *
  * Máscaras:
@@ -26,83 +26,24 @@ import {
     Fn, float, vec2, vec3, vec4,
     attribute, uv, texture as textureNode,
     positionWorld, vertexStage,
-    sin, floor, fract,
-    smoothstep, clamp, mix, dot,
-    min, max, sqrt, If, sRGBTransferEOTF, mx_noise_float
+    positionGeometry, modelWorldMatrix, cameraPosition,
+    sin, floor, fract, length, step,
+    smoothstep, mix, If, sRGBTransferEOTF, mx_noise_float
 } from 'three/tsl'
+import { hashTexture, smoothNoiseTexture, falloff } from './NoiseNodes.js'
 
-// ── Hash helpers (shared with GroundShader) ─────────────────────────────────
-const hash21 = Fn(([p]) => {
-    const d = dot(p, vec2(127.1, 311.7))
-    return fract(sin(d).mul(43758.5453123))
-})
-
-const hash22 = Fn(([p]) => {
-    const px = dot(p, vec2(127.1, 311.7))
-    const py = dot(p, vec2(269.5, 183.3))
-    return vec2(fract(sin(px).mul(43758.5453)), fract(sin(py).mul(43758.5453)))
-})
-
-const valueNoise2D = Fn(([p]) => {
-    const i = floor(p).toVar()
-    const f = fract(p).toVar()
-    const u = f.mul(f).mul(float(3.0).sub(f.mul(2.0)))
-
-    const a = hash21(i)
-    const b = hash21(i.add(vec2(1.0, 0.0)))
-    const c = hash21(i.add(vec2(0.0, 1.0)))
-    const d = hash21(i.add(vec2(1.0, 1.0)))
-
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
-})
-
-const voronoiF1 = Fn(([p, smoothness]) => {
-    const pi = floor(p).toVar()
-    const pf = fract(p).toVar()
-    const res = float(8.0).toVar()
-
-    const offsets = [
-        vec2(-1, -1), vec2(0, -1), vec2(1, -1),
-        vec2(-1, 0), vec2(0, 0), vec2(1, 0),
-        vec2(-1, 1), vec2(0, 1), vec2(1, 1)
-    ]
-
-    for (const offset of offsets) {
-        const point = hash22(pi.add(offset)).toVar()
-        const diff = offset.add(point).sub(pf)
-        const dist = dot(diff, diff)
-        const h = clamp(
-            float(0.5).add(float(0.5).mul(res.sub(dist)).div(smoothness)),
-            0.0, 1.0
-        )
-        res.assign(
-            mix(res, dist, h).sub(smoothness.mul(h).mul(float(1.0).sub(h)))
-        )
-    }
-    return res
-})
-
-const voronoiDistToEdge = Fn(([p]) => {
-    const pi = floor(p).toVar()
-    const pf = fract(p).toVar()
-
-    const f1 = float(8.0).toVar()
-    const f2 = float(8.0).toVar()
-
-    const offsets = [
-        vec2(-1, -1), vec2(0, -1), vec2(1, -1),
-        vec2(-1, 0), vec2(0, 0), vec2(1, 0),
-        vec2(-1, 1), vec2(0, 1), vec2(1, 1)
-    ]
-
-    for (const offset of offsets) {
-        const point = hash22(pi.add(offset)).toVar()
-        const diff = offset.add(point).sub(pf)
-        const dist = dot(diff, diff)
-        f2.assign(mix(min(dist, f2), f1, dist.lessThan(f1)))
-        f1.assign(min(dist, f1))
-    }
-    return sqrt(f2).sub(sqrt(f1))
+// ── Noise ──────────────────────────────────────────────────────────────────
+/**
+ * Four independent smooth noises (0..1) for one texture fetch. The sampler does
+ * the bilinear part; easing the lattice fraction first gives it the rounded
+ * profile of value noise instead of the tent shape of plain linear filtering.
+ * Explicit level 0, so it is legal inside the per-pixel grass/dirt branch.
+ */
+const softNoise = Fn(([p]) => {
+    const i = floor(p)
+    const f = fract(p)
+    const eased = f.mul(f).mul(float(3).sub(f.mul(2)))
+    return textureNode(smoothNoiseTexture, i.add(eased).add(0.5).div(256)).level(0)
 })
 
 // ── Reusable nodes ─────────────────────────────────────────────────────────
@@ -163,30 +104,93 @@ export const grassPalette = (uniforms, wp = vertexStage(positionWorld), inside =
     })()
 }
 
+/**
+ * Bare ground: ochre earth inland, warm golden sand at the lake, after Petit
+ * Planet. Both are the same recipe -- a flat colour with broad, soft, painted
+ * mottling, a very fine grain and a few loose specks -- and differ in palette
+ * and in what is drawn on top:
+ *
+ *   earth  cloudy dabs about a step across; nothing with an edge.
+ *   sand   long shallow ridges swept along the shore. Their phase follows the
+ *          distance to the water AND the height, so on the flat they run
+ *          parallel to it and where a dune rises they bend around its foot.
+ *
+ * Next to the water both darken into a wet band. Heights are read before the
+ * planet curve (positionGeometry): the curved ones move with the player and
+ * the pattern would crawl.
+ *
+ * Five texture fetches, all on the shared noise. Grain and specks fade out
+ * with distance by hand, because the noise has no mipmaps and there are no
+ * derivatives inside the branch this runs in.
+ */
 const dirtPalette = (uniforms) => {
     const wp = vertexStage(positionWorld)
+    const height = vertexStage(modelWorldMatrix.mul(vec4(positionGeometry, 1)).y)
     return Fn(() => {
-        const sandUV = wp.xz.mul(uniforms.uSandNoiseScale).toVar()
-        const noiseUV = sandUV.mul(5.0)
-        const noiseVal = valueNoise2D(noiseUV)
-        sandUV.x.addAssign(uniforms.uSandDistortion.mul(noiseVal.mul(2.0).sub(1.0)))
-        sandUV.y.addAssign(uniforms.uSandDistortion.mul(noiseVal.mul(2.0).sub(1.0)).mul(0.5))
+        const p = wp.xz.toVar()
+        const u = uniforms
 
-        const vf1 = voronoiF1(sandUV.mul(uniforms.uSandVoronoiScale), float(0.5))
-        const vEdge = voronoiDistToEdge(sandUV.mul(uniforms.uSandVoronoiScale))
-        const combinedVoronoi = mix(vf1, vEdge, float(0.3))
-        // Beach shift: run the dirt toward sand as the ground goes south.
-        // Both ends of the palette are remapped BEFORE the voronoi mix, rather
-        // than tinting the result. A multiply can only ever darken, so it could
-        // never pull this saturated orange-brown up to pale sand — swapping the
-        // palette itself can, and keeps every bit of the voronoi detail because
-        // the mix ratio is untouched.
-        const beach = smoothstep(uniforms.uBeachStartZ, uniforms.uBeachEndZ, wp.z)
-            .mul(uniforms.uBeachStrength)
-        const c1 = mix(uniforms.uSandColor1, uniforms.uBeachColor1, beach)
-        const c2 = mix(uniforms.uSandColor2, uniforms.uBeachColor2, beach)
-        return mix(c1, c2, clamp(combinedVoronoi, 0.0, 1.0))
+        // Turned off the axes, so no lattice lines up with the shore.
+        const q = vec2(p.x.mul(0.82).sub(p.y.mul(0.57)), p.x.mul(0.57).add(p.y.mul(0.82))).toVar()
+        const broad = softNoise(q.mul(u.uGroundCloudScale)).toVar()
+        const mid = softNoise(q.mul(u.uGroundCloudScale.mul(3.7)).add(broad.zw.mul(1.5))).toVar()
+
+        const dist = length(cameraPosition.sub(wp))
+        const near = falloff(u.uGroundDetailFar, u.uGroundDetailFar.mul(0.25), dist).toVar()
+        const grain = softNoise(p.mul(u.uGroundGrainScale)).x.sub(0.5).mul(near)
+
+        const beach = smoothstep(u.uBeachStartZ, u.uBeachEndZ, p.y.add(broad.x.sub(0.5).mul(5)))
+            .mul(u.uBeachStrength).toVar()
+
+        // Earth.
+        const cloud = broad.y.mul(0.55).add(mid.x.mul(0.45))
+        const earth = mix(u.uSandColor2, u.uSandColor1, smoothstep(0.22, 0.78, cloud))
+
+        // Sand. The ridges come in groups: `sweep` fades whole stretches out.
+        const phase = p.y.add(height.mul(0.9)).add(broad.z.sub(0.5).mul(u.uRippleWarp))
+            .add(mid.y.sub(0.5).mul(0.35))
+        const wave = sin(phase.mul(u.uRippleScale)).mul(0.6)
+            .add(sin(phase.mul(u.uRippleScale.mul(2.3)).add(broad.w.mul(6))).mul(0.4))
+        const sweep = smoothstep(0.3, 0.7, broad.w.mul(0.65).add(mid.z.mul(0.35)))
+        const ridge = wave.mul(sweep).mul(u.uRippleStrength)
+        const drift = broad.y.mul(0.7).add(mid.x.mul(0.3))
+        const sand = mix(u.uBeachColor2, u.uBeachColor1,
+            smoothstep(0.15, 0.85, drift.add(ridge)))
+
+        const ground = mix(earth, sand, beach).toVar()
+
+        // Damp ground hugging the waterline, with a wandering upper edge.
+        const wet = falloff(u.uWetTop, u.uWetTop.sub(0.32), height.add(broad.x.sub(0.5).mul(0.22)))
+        ground.assign(mix(ground, ground.mul(u.uWetTint), wet))
+
+        // Specks: pebbles and shell crumbs, at most one per cell, kept clear of
+        // the cell's edge so none is cut. Pale or rusty, never outlined.
+        const cellUv = q.mul(u.uSpeckScale).toVar()
+        const cell = floor(cellUv)
+        const h = textureNode(hashTexture, cell.add(0.5).div(256)).level(0).toVar()
+        const d = fract(cellUv).sub(h.xy.mul(0.7).add(0.15)).toVar()
+        const size = h.w.mul(0.05).add(0.03)
+        const speck = falloff(size, size.mul(0.45), length(d.mul(vec2(1, h.x.mul(0.8).add(1)))))
+            .mul(step(float(1).sub(u.uSpeckAmount), h.z)).mul(near)
+        const speckTone = mix(u.uSpeckDark, u.uSpeckLight, step(0.45, fract(h.w.mul(9.7))))
+        ground.assign(mix(ground, ground.mul(speckTone), speck.mul(0.75)))
+
+        return ground.mul(grain.mul(u.uGroundGrain).add(1))
     })()
+}
+
+/**
+ * Mask luminance -> how much of the ground is grass. The bake's edge is a blur
+ * about half a metre wide; two sizes of noise shift where it is cut, so the
+ * narrow threshold leaves a ragged, bladed border instead of a green haze over
+ * the earth. The CPU copies (tufts, footsteps) use the plain threshold.
+ */
+export const grassMaskAt = (uniforms, luminance) => {
+    const w = vertexStage(positionWorld).xz
+    const p = vec2(w.x.mul(0.8).sub(w.y.mul(0.6)), w.x.mul(0.6).add(w.y.mul(0.8)))
+    const rag = softNoise(p.mul(4.5)).x.mul(0.35).add(softNoise(p.mul(14)).y.mul(0.65)).sub(0.5)
+    return smoothstep(uniforms.uGrassMaskLow, uniforms.uGrassMaskHigh,
+        luminance.add(rag.mul(uniforms.uGrassEdgeRag)))
 }
 
 /**
@@ -255,9 +259,7 @@ export function createFloorColorNode(uniforms, options = {}) {
             const luminance = maskTex.r.mul(0.299)
                 .add(maskTex.g.mul(0.587))
                 .add(maskTex.b.mul(0.114))
-            grassMask = smoothstep(
-                uniforms.uGrassMaskLow, uniforms.uGrassMaskHigh, luminance
-            )
+            grassMask = grassMaskAt(uniforms, luminance)
         } else {
             grassMask = float(1.0)
         }
@@ -272,8 +274,8 @@ export function createFloorColorNode(uniforms, options = {}) {
         // Only the palette a pixel actually shows.
         //
         // Both used to be computed everywhere and blended by the mask -- two
-        // octave stacks of noise for the grass, two voronoi passes and a
-        // value noise for the dirt, on every pixel of the largest surface on
+        // octave stacks of noise for the grass, five fetches for the dirt,
+        // on every pixel of the largest surface on
         // screen. But the mask is a smoothstep: past its edges it is exactly
         // 0 or exactly 1, and mix() there returns one input untouched. So
         // pure grass and pure dirt skip the other palette, with output that is
@@ -286,7 +288,9 @@ export function createFloorColorNode(uniforms, options = {}) {
         }).ElseIf(grassMask.lessThanEqual(0.0), () => {
             baseColor.assign(dirtPalette(uniforms))
         }).Else(() => {
-            baseColor.assign(mix(dirtPalette(uniforms), grassAt(), grassMask))
+            // A thin shaded line on the earth, where the blades overhang it.
+            const lip = smoothstep(0, 0.5, grassMask).mul(uniforms.uGrassEdgeShade).oneMinus()
+            baseColor.assign(mix(dirtPalette(uniforms).mul(lip), grassAt(), smoothstep(0.35, 0.9, grassMask)))
         })
 
         // Slabs overlay — multiply by tiled slabs pattern where attribute > threshold.

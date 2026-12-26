@@ -4,11 +4,14 @@
  * grass-floor stays invisible.
  */
 import * as THREE from 'three'
-import { float } from 'three/tsl'
+import { float, vec4, mrt, cameraViewMatrix, normalWorldGeometry } from 'three/tsl'
 import Experience from '../../Experience.js'
 import { createFloorColorNode } from '../TSL/FloorShader.js'
 import { mergeStaticMeshes } from './SceneUtils.js'
 import { applyDefaultLighting } from './DefaultLighting.js'
+import { dayNightLitTint } from '../DayNight.js'
+import { AO_MASK } from '../aoMask.js'
+import BorderTufts, { softNormal, undersideShade } from './BorderTufts.js'
 
 export default class GrassBorders {
     constructor(gltf, sharedUniforms, bakedGrass = null) {
@@ -28,6 +31,12 @@ export default class GrassBorders {
             depthWrite: true
         })
         material.colorNode = createFloorColorNode(sharedUniforms, { mode: 'grass', bakedGrass })
+            .mul(vec4(dayNightLitTint.mul(undersideShade(normalWorldGeometry)), 1.0))   // as the floor and the tufts
+        // Same normal and same share of occlusion as the tufts that cover the
+        // strip up close, so it changes shape with distance, never colour.
+        material.normalNode = cameraViewMatrix.mul(vec4(softNormal(normalWorldGeometry), 0)).xyz
+        const ao = sharedUniforms.uGrassAo ?? float(0.35)
+        material.mrtNode = mrt({ [AO_MASK]: vec4(ao, ao, ao, 1) })
         applyDefaultLighting(material, { lawn: float(1) })
 
         this.root.traverse((child) => {
@@ -43,5 +52,12 @@ export default class GrassBorders {
         mergeStaticMeshes(this.root)
 
         this.scene.add(this.root)
+
+        // Grass on the strips near the camera; it reads its tone from the bake.
+        if (bakedGrass) {
+            const strips = []
+            this.root.traverse((child) => { if (child.isMesh) strips.push(child) })
+            this.tufts = new BorderTufts(strips, bakedGrass, sharedUniforms)
+        }
     }
 }

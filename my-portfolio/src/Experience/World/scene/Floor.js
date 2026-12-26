@@ -22,7 +22,7 @@
 import * as THREE from 'three'
 import { uniform, vec3, vec4, float, uv, sRGBTransferOETF, texture as textureNode, smoothstep, mix, mrt } from 'three/tsl'
 import Experience from '../../Experience.js'
-import { createFloorColorNode, grassPalette } from '../TSL/FloorShader.js'
+import { createFloorColorNode, grassPalette, grassMaskAt } from '../TSL/FloorShader.js'
 import { createStylizedPropNodeMaterial } from './StylizedPropMaterial.js'
 import { dayNightLitTint } from '../DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
@@ -293,7 +293,7 @@ export default class Floor {
         if (maskTex) {
             const m = textureNode(maskTex, uv())
             const lum = m.r.mul(0.299).add(m.g.mul(0.587)).add(m.b.mul(0.114))
-            lawn = smoothstep(this.uniforms.uGrassMaskLow, this.uniforms.uGrassMaskHigh, lum)
+            lawn = grassMaskAt(this.uniforms, lum)
             const ao = mix(float(1), this.uniforms.uGrassAo, lawn)
             material.mrtNode = mrt({ [AO_MASK]: vec4(ao, ao, ao, 1) })
         }
@@ -334,9 +334,8 @@ export default class Floor {
      * touches. Baked here rather than shipped as a file, so it costs no
      * download and always matches the live uniforms and this load's noise.
      *
-     * Only the grass. The dirt's voronoi cells are ~20 cm across with thinner
-     * cracks between them; at a bake texel of ~5 cm they would go soft right in
-     * front of the camera, so the dirt stays procedural (and the grass/dirt
+     * Only the grass. The dirt's grain and specks are a centimetre or two; at a
+     * bake texel of ~5 cm they would vanish, so the dirt stays procedural (and the grass/dirt
      * branch in FloorShader keeps it off pure-grass pixels anyway).
      *
      * Drawn with a full-screen quad, the same way three's post passes write
@@ -896,23 +895,31 @@ export default class Floor {
 
         const u = this.uniforms
 
-        const beach = folder.addFolder('Playa (tono arena)')
-        beach.close()
+        const ground = this.debug.ui.addFolder('Suelo · tierra y arena')
+        ground.close()
         // Raw channels throughout: these are shader-space colours, so they must
         // not go through the sRGB conversion lil-gui assumes.
-        const beachColor = (key, label) => {
-            beach.addColor({ [label]: '#' + u[key].value.getHexString() }, label)
+        const groundColor = (key, label) => {
+            ground.addColor({ [label]: '#' + u[key].value.getHexString(THREE.LinearSRGBColorSpace) }, label)
                 .name(label)
-                .onChange((v) => {
-                    const c = new THREE.Color(v)
-                    u[key].value.setRGB(c.r, c.g, c.b)
-                })
+                .onChange((v) => u[key].value.setStyle(v, THREE.LinearSRGBColorSpace))
         }
-        beachColor('uBeachColor1', 'Arena clara')
-        beachColor('uBeachColor2', 'Arena oscura')
-        beach.add(u.uBeachStrength, 'value', 0, 1, 0.01).name('Intensidad')
-        beach.add(u.uBeachStartZ, 'value', 10, 50, 0.5).name('Empieza en Z')
-        beach.add(u.uBeachEndZ, 'value', 10, 60, 0.5).name('Acaba en Z')
+        groundColor('uSandColor1', 'Tierra clara')
+        groundColor('uSandColor2', 'Tierra oscura')
+        groundColor('uBeachColor1', 'Arena clara')
+        groundColor('uBeachColor2', 'Arena oscura')
+        ground.add(u.uBeachStrength, 'value', 0, 1, 0.01).name('Arena: intensidad')
+        ground.add(u.uBeachStartZ, 'value', 10, 50, 0.5).name('Arena: empieza en Z')
+        ground.add(u.uBeachEndZ, 'value', 10, 60, 0.5).name('Arena: acaba en Z')
+        ground.add(u.uGroundCloudScale, 'value', 0.1, 2, 0.01).name('Manchas: escala')
+        ground.add(u.uGroundGrain, 'value', 0, 0.6, 0.01).name('Grano')
+        ground.add(u.uRippleScale, 'value', 1, 20, 0.1).name('Ondas: frecuencia')
+        ground.add(u.uRippleWarp, 'value', 0, 8, 0.1).name('Ondas: deformación')
+        ground.add(u.uRippleStrength, 'value', 0, 1, 0.01).name('Ondas: fuerza')
+        ground.add(u.uWetTop, 'value', -0.5, 0.6, 0.01).name('Arena mojada: altura')
+        ground.add(u.uSpeckAmount, 'value', 0, 1, 0.01).name('Piedrecitas')
+        ground.add(u.uGrassEdgeRag, 'value', 0, 0.4, 0.01).name('Borde de hierba: irregular')
+        ground.add(u.uGrassEdgeShade, 'value', 0, 1, 0.01).name('Borde de hierba: sombra')
 
         // Lawn palette. Baked, so every change re-renders the bake (a couple
         // of ms) -- floor, borders and tufts all read it.
@@ -1042,27 +1049,35 @@ export function createDefaultFloorUniforms() {
         // Share of the ambient occlusion the lawn (ground and tufts) receives.
         uGrassAo: uniform(0.35),
 
-        // Dirt / sand palette
-        uSandColor1: uniform(new THREE.Color(0.791, 0.352, 0.122)),
-        uSandColor2: uniform(new THREE.Color(0.597, 0.266, 0.093)),
-        // Beach tint — the SAME dirt texture, nudged warmer/yellower as the
-        // ground runs south past the palm trees, so the shore reads as sand
-        // without a second material or a visible seam. Multiplicative, so all
-        // the voronoi grain survives; only the hue shifts.
-        // Sand replaces the dirt palette outright in the beach band (light /
-        // shadow pair, mirroring uSandColor1 / uSandColor2 above).
-        uBeachColor1: uniform(new THREE.Color(0.90, 0.78, 0.50)),
-        uBeachColor2: uniform(new THREE.Color(0.72, 0.60, 0.36)),
+        // Earth: ochre, light / dark ends of its mottling. Linear values.
+        uSandColor1: uniform(new THREE.Color(0.80, 0.49, 0.115)),
+        uSandColor2: uniform(new THREE.Color(0.69, 0.40, 0.08)),
+        // Lake sand: takes over between the two Z (light / dark ends).
+        uBeachColor1: uniform(new THREE.Color(0.96, 0.565, 0.25)),
+        uBeachColor2: uniform(new THREE.Color(0.77, 0.39, 0.155)),
         uBeachStartZ: uniform(34.0),
         uBeachEndZ: uniform(43.0),
         uBeachStrength: uniform(1.0),
-        uSandVoronoiScale: uniform(6.3),
-        uSandNoiseScale: uniform(0.8),
-        uSandDistortion: uniform(0.136),
+        // Ground pattern, see dirtPalette in FloorShader.js.
+        uGroundCloudScale: uniform(0.42),
+        uGroundGrainScale: uniform(34),
+        uGroundGrain: uniform(0.16),
+        uGroundDetailFar: uniform(22),      // grain and specks gone by here (m)
+        uRippleScale: uniform(6.0),         // radians per metre across the ridges
+        uRippleWarp: uniform(2.0),
+        uRippleStrength: uniform(0.26),
+        uWetTop: uniform(0.16),             // height where the damp band starts
+        uWetTint: uniform(new THREE.Color(0.80, 0.63, 0.57)),
+        uSpeckScale: uniform(1.9),
+        uSpeckAmount: uniform(0.3),
+        uSpeckLight: uniform(new THREE.Color(1.25, 1.35, 1.7)),
+        uSpeckDark: uniform(new THREE.Color(0.78, 0.6, 0.45)),
 
-        // Grass mask (UV-baked) — values tuned in the live GUI.
-        uGrassMaskLow: uniform(0.45),
-        uGrassMaskHigh: uniform(0.62),
+        // Grass mask (UV-baked). Narrow: the ragged border of grassMaskAt.
+        uGrassMaskLow: uniform(0.46),
+        uGrassMaskHigh: uniform(0.53),
+        uGrassEdgeRag: uniform(0.1),
+        uGrassEdgeShade: uniform(0.25),
 
         // CPU grass spawn (PNG masks vs shader) — see Floor → lil-gui «Grass spawn»
         uGrassSpawnMinBlade: uniform(0.16),

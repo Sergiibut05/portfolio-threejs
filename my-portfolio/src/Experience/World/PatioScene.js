@@ -9,7 +9,8 @@
  *   - River          (river.glb)            cel-shaded water shader
  *   - Coblestone     (coblestone.glb + json) instanced cobblestones
  *   - Fence          (fence.glb + json)     instanced fences (Tiny atlas)
- *   - StaticPiece    (bridge / walls / InfoBoard / social-area / social-entrance / house / outside-house-things)
+ *   - StaticPiece    (bridge / InfoBoard / social-area / social-entrance / house / outside-house-things)
+ *   - CliffWalls     (walls-compressed.glb)  painted strata, see TSL/CliffShader.js
  *   - BaseballPitch  (baseball-pitch.glb)   embedded baked field texture
  *   - BlackCave      (black-cave.glb)       pure-black planes, no lighting
  *   - Clouds         (still in environment) — kept here as a separate group of meshes
@@ -26,6 +27,7 @@ import Floor, { createDefaultFloorUniforms } from './scene/Floor.js'
 import { createFloorColorNode } from './TSL/FloorShader.js'
 import { dayNightLitTint } from './DayNight.js'
 import GrassBorders from './scene/GrassBorders.js'
+import CliffWalls from './scene/CliffWalls.js'
 import River from './scene/River.js'
 import StaticPiece from './scene/StaticPiece.js'
 import {
@@ -170,12 +172,9 @@ export default class PatioScene {
             this.pieces.grassBorders = new GrassBorders(r.grassBordersModel, this.floorUniforms, this.pieces.floor?.bakedGrass)
         }
 
-        // ── Walls (Forest atlas) — patio boundaries, first thing the user sees.
+        // ── Walls (painted strata) — patio boundaries, first thing the user sees.
         if (r.wallsModel) {
-            this.pieces.walls = new StaticPiece('walls', r.wallsModel, {
-                map: r.forestAtlas || null,
-                merge: true
-            })
+            this.pieces.walls = new CliffWalls(r.wallsModel)
         }
         // River, house, bridge, infoBoard → decorative (see _setupProgressiveLoading)
     }

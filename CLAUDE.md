@@ -95,6 +95,21 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - Ver a través: ventana redonda en pantalla alrededor del personaje, cortada solo en las hojas cuyo CENTRO está delante de él (rampa de ~0,8 m, sin saltos), con borde de tramado 4×4 (como la cámara de Animal Crossing) y radio en metros proyectado a su distancia. Solo se abre (`seeAmount`, ~0,12 s al abrir, ~0,3 s al cerrar) mientras alguna copa (cilindro por planta en `_crowns`) cruza el segmento cámara → personaje; si no, las copas quedan intactas.
 - `world.trees` sigue siendo `[{ references, colliders, shadowRadius, update }]` (árboles y arbustos; `colliders` de arbustos vacío): de ahí salen las sombras de mancha, los rayos al suelo y la cámara orbital.
 
+## Suelo: tierra y arena
+
+`dirtPalette` en `TSL/FloorShader.js` (uniforms en `createDefaultFloorUniforms`, carpeta `#debug` «Suelo · tierra y arena»). Referencia: Petit Planet; la tierra se calibró por color en pantalla a mediodía (216, 182, 99).
+
+- Tierra ocre: manchas suaves de ~2 m, grano fino y piedrecitas; sin celdas ni grietas (el voronoi antiguo se quitó: 2 pasadas por píxel; ahora son 5 lecturas de textura).
+- Arena del lago: ondas largas cuya fase es `z + altura`, así siguen la orilla y rodean las dunas. Con `uRippleStrength`/`uRippleWarp` altos parecen vetas de madera, sobre todo al atardecer. Franja mojada por altura (`uWetTop`; el agua está a y ≈ −0,47).
+- La altura sale de `positionGeometry` (sin curva). El ruido no tiene mipmaps y dentro de la rama hierba/tierra no hay derivadas: grano y piedrecitas se apagan a mano con la distancia.
+- Borde hierba/tierra: `grassMaskAt` recorta la máscara borrosa con dos tamaños de ruido y un umbral estrecho (0,46–0,53). La usan el color y el `lawn` del suelo; las copias de CPU usan el umbral sin ruido. Con mucho ruido (`uGrassEdgeRag` ≥ 0,16) salen islotes de hierba sueltos.
+
+## Paredes y bordes de hierba
+
+- **Paredes** (`scene/CliffWalls.js` + `TSL/CliffShader.js`, `#debug` «Paredes (estratos)»): estratos pintados en un solo draw y 7 lecturas de textura sin mipmaps. Las repisas del modelo suben y bajan medio metro, así que ninguna altura fija sirve: al cargar se hornea por vértice `aStrata` (metros sobre la repisa baja, sobre la alta y bajo el borde superior, ~45 ms). Si cambia `walls.glb`, comprobar que `bakeStrata` sigue encontrando las repisas. La normal de las repisas se aplana: si no, cogen el sol como una cinta blanca dura.
+- **Bordes** (`scene/GrassBorders.js` + `scene/BorderTufts.js`, `#debug` «Bordes · matas»): abanicos de hojas repartidos una vez en CPU sobre la tira (~9000 en Alta, ~4500 en Baja, `borderTuftSpacing`), un draw por trozo de 14 m, solo cerca: encogen entre 18 y 30 m (11–19 en Baja). Tira y matas comparten `softNormal`, `undersideShade` y AO: cambiar uno solo hace visible la transición. La máscara del césped (`GrassTuftMask`) no sirve aquí: entera y de frente parece una estrella de mar.
+- `falloff(desde, hasta, x)` de `NoiseNodes.js` para un smoothstep descendente: con los límites al revés el resultado no está definido en WGSL.
+
 ## Animaciones del personaje
 
 Rig Mixamo (`human-walk-meshopt.glb`): solo los huesos `mixamorig*` tienen pesos; los `Ctrl_*` se animan pero no deforman nada.
@@ -214,7 +229,7 @@ my-portfolio/src/
         │                        # Trees, Environment, Fire, minijuegos, HouseInterior…)
         ├── TSL/                 # FloorShader, GroundShader, StylizedWaterShader,
         │                        # CloudShader, NoiseNodes
-        ├── scene/               # Floor, StaticPiece, StylizedPropMaterial,
+        ├── scene/               # Floor, CliffWalls, BorderTufts, StaticPiece, StylizedPropMaterial,
         │                        # SceneUtils (incl. mergeStaticMeshes)…
         └── ui/                  # Overview, modales, HeroViewport…
 ```

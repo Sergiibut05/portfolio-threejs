@@ -50,6 +50,13 @@ smoothNoiseTexture.wrapT = THREE.RepeatWrapping
 smoothNoiseTexture.generateMipmaps = false
 smoothNoiseTexture.needsUpdate = true
 
+/**
+ * 0 at `from`, 1 at `to`, with from > to: a smoothstep that falls. Written as
+ * the complement because WGSL only defines smoothstep for low < high, and a
+ * compiler may reject swapped literals outright.
+ */
+export const falloff = (from, to, x) => smoothstep(to, from, x).oneMinus()
+
 // --- 2D Value Noise ---
 // O(1) texture lookup instead of O(N) mathematical trigonometry
 export const snoise = Fn(([v]) => {
