@@ -1,20 +1,23 @@
 import * as THREE from 'three'
 import {
-    attribute, cameraPosition, color, float, instancedArray, length, mix,
+    attribute, cameraPosition, color, float, instancedArray, length, mix, mrt,
     normalWorld, positionLocal, positionWorld, sin, smoothstep, time, uniform, uv, vec3, vec4
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
-import { excludeFromAO, ignoreAO } from './aoMask.js'
+import { AO_MASK, excludeFromAO, ignoreAO } from './aoMask.js'
 import { dayNightTint } from './DayNight.js'
-import { adoptPointLight, applyDefaultLighting } from './scene/DefaultLighting.js'
+import { adoptPointLight } from './scene/DefaultLighting.js'
+import { ATLAS, PropBatch, addPostCollider, lampPostBeam } from './scene/PropParts.js'
+import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 
 /**
  * StringLights — the garlands of warm bulbs over the campfire.
  *
- * Wooden poles around the clearing with a cable hanging from one to the next,
- * all built here (no model). Three draws: the woodwork (poles, cables and lamp
- * holders in one mesh), the bulbs, and their halos.
+ * Poles around the clearing with a cable hanging from one to the next. The
+ * poles are the street lamps' own beam (see PropParts), the rest is built here.
+ * Three draws: the woodwork (poles, cables and lamp holders in one mesh), the
+ * bulbs, and their halos.
  *
  * They come on with the street lamps (Environment.lampFactor), but one after
  * another along each cable. The light they throw on the ground is two point
@@ -28,29 +31,33 @@ import { adoptPointLight, applyDefaultLighting } from './scene/DefaultLighting.j
 /**
  * Where each pole stands (y: the ground) and how far up the cable is tied.
  *
- * Placed by measuring: clear of the crowns, which start at ~1 m (a cable tied
- * to a trunk would run through the leaves), of the seats and of both paths.
+ * On the line where the dirt becomes grass, out of the way: in the open they
+ * looked dropped in the middle. Also clear of the crowns, which start at ~1 m
+ * (a cable tied to a trunk would run through the leaves), and of both paths.
  * The height is what the follow camera has in frame: at 3 m they are above the
- * screen. And none on the south side, where they would cross his face.
+ * screen. And no cable on the south side, where it would cross his face.
  */
 const POLES = {
-    nw: { x: -17.3, y: 0.204, z: 0.7, h: 2.6 },
-    ne: { x: -10.9, y: 0.204, z: 0.6, h: 2.6 },
-    e: { x: -10.0, y: 0.204, z: 4.6, h: 2.55 },
-    w: { x: -18.0, y: 0.204, z: 4.9, h: 2.55 }
+    nw: { x: -17.95, y: 0.204, z: -0.85, h: 2.6, yaw: 0.5 },
+    ne: { x: -10.2, y: 0.204, z: -1.3, h: 2.6, yaw: -0.4 },
+    e: { x: -9.75, y: 0.204, z: 4.95, h: 2.55, yaw: 0.3 },
+    w: { x: -18.4, y: 0.204, z: 5.4, h: 2.55, yaw: -0.35 }
 }
 /** Pole to pole; `sag` is how far the middle hangs, in metres. In the order
  *  they light up. The two diagonals make the roof over the fire. */
 const STRANDS = [
-    { from: 'w', to: 'nw', sag: 0.3 },
+    { from: 'w', to: 'nw', sag: 0.38 },
     { from: 'nw', to: 'ne', sag: 0.4 },
-    { from: 'ne', to: 'e', sag: 0.3 },
-    { from: 'e', to: 'nw', sag: 0.46 },
-    { from: 'w', to: 'ne', sag: 0.36 }
+    { from: 'ne', to: 'e', sag: 0.38 },
+    { from: 'e', to: 'nw', sag: 0.5 },
+    { from: 'w', to: 'ne', sag: 0.4 }
 ]
 /** Their light on the ground. The materials take four point lights at most:
  *  these, the campfire's and the lamp inside the house. */
-const LIGHTS = [[-16.6, 2.2, 2.6], [-11.4, 2.2, 2.4]]
+const LIGHTS = [[-16.8, 2.2, 2.4], [-11.4, 2.2, 2.2]]
+
+const SUNK = 0.2                 // of the pole, under the ground
+const STILL = [0, 0, 0, -1]      // no sway: a phase of -1 marks the poles
 
 const BULB_EVERY = 0.62          // m along the cable
 const BULB_R = 0.075
@@ -58,52 +65,7 @@ const BULB_DROP = 0.085          // cable to the centre of the bulb's neck
 const SWAY = 0.05                // m, at the middle of a strand
 const BULB_SWING = 0.16          // extra, per metre below the cable
 
-const WOOD = new THREE.Color('#8a5a3a')
-const WOOD_FOOT = new THREE.Color('#66402b')
-const ROPE = new THREE.Color('#d9bd8b')
-const STONE = new THREE.Color('#9a9080')
-const CABLE = new THREE.Color('#3b2c26')
-const HOLDER = new THREE.Color('#4a3730')
-
 const hash = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s) }
-
-/** Collects small geometries into one, each vertex with its own extras. */
-class Batch {
-    constructor(extras) {
-        this.extras = extras        // { name: itemSize }
-        this.index = []
-        this.data = { position: [], normal: [] }
-        for (const name in extras) this.data[name] = []
-        this.count = 0
-    }
-
-    /** `extra(name, x, y, z)` gives the extra's array for a vertex (world). */
-    add(geometry, matrix, extra) {
-        const g = geometry.index ? geometry : geometry.clone()
-        g.applyMatrix4(matrix)
-        const p = g.attributes.position, n = g.attributes.normal
-        for (let i = 0; i < p.count; i++) {
-            const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
-            this.data.position.push(x, y, z)
-            this.data.normal.push(n.getX(i), n.getY(i), n.getZ(i))
-            for (const name in this.extras) this.data[name].push(...extra(name, x, y, z))
-        }
-        if (g.index) for (const i of g.index.array) this.index.push(this.count + i)
-        else for (let i = 0; i < p.count; i++) this.index.push(this.count + i)
-        this.count += p.count
-        g.dispose()
-    }
-
-    build() {
-        const g = new THREE.BufferGeometry()
-        const size = { position: 3, normal: 3, ...this.extras }
-        for (const name in size) g.setAttribute(name, new THREE.Float32BufferAttribute(this.data[name], size[name]))
-        g.setIndex(this.index)
-        g.computeBoundingSphere()
-        g.boundingSphere.radius += SWAY * 2
-        return g
-    }
-}
 
 export default class StringLights {
     constructor() {
@@ -121,30 +83,40 @@ export default class StringLights {
 
         this._build()
         this._buildLights()
-        this._buildColliders()
         if (this.debug?.active) this._debug()
     }
 
     // ── Geometry ────────────────────────────────────────────────────────────
 
+    /** Waits for the lamp's model and the atlas, which arrive late. */
     _build() {
-        const wood = new Batch({ color: 3, sway: 4 })
-        const bulbs = new Batch({ sway: 4, bulb: 2 })
+        const { postModel, tinyAtlas } = this.experience.resources.items
+        const beam = postModel && tinyAtlas && lampPostBeam(postModel)
+        if (!beam) return
+        const wood = new PropBatch({ uv: 2, sway: 4 })
+        const bulbs = new PropBatch({ sway: 4, bulb: 2 })
         const halos = []
 
-        for (const name in POLES) this._pole(wood, POLES[name], hash(name.charCodeAt(0)))
+        for (const name in POLES) this._pole(wood, POLES[name], beam)
         STRANDS.forEach((strand, i) => this._strand(wood, bulbs, halos, strand, i))
 
-        this.wood = new THREE.Mesh(wood.build(), this._woodMaterial())
+        this.wood = new THREE.Mesh(this._grown(wood.build()), this._woodMaterial(tinyAtlas))
         this.wood.name = 'StringLightsWood'
         this.wood.castShadow = this.wood.receiveShadow = true
 
-        this.bulbs = new THREE.Mesh(bulbs.build(), this._bulbMaterial())
+        this.bulbs = new THREE.Mesh(this._grown(bulbs.build()), this._bulbMaterial())
         this.bulbs.name = 'StringLightsBulbs'
 
         this.halos = this._halos(halos, this.bulbs.geometry.boundingSphere)
         this.scene.add(this.wood, this.bulbs, this.halos)
         this.bulbCount = halos.length
+        this.ready = true
+    }
+
+    /** Room in the bounds for the breeze. */
+    _grown(geometry) {
+        geometry.boundingSphere.radius += SWAY * 2
+        return geometry
     }
 
     /** Where a cable is tied: just under the top of the pole. */
@@ -152,39 +124,23 @@ export default class StringLights {
         return new THREE.Vector3(pole.x, pole.y + pole.h, pole.z)
     }
 
-    _pole(batch, pole, seed) {
-        const still = [0, 0, 0, 0]
-        const tint = new THREE.Color()
-        const paint = (pick) => (name, x, y, z) => name === 'sway' ? still : pick(x, y, z).toArray()
-        const m = new THREE.Matrix4()
-        const top = pole.h + 0.14, sunk = 0.3
+    _pole(batch, pole, beam) {
+        const m = new THREE.Matrix4().makeRotationY(pole.yaw)
+        const height = pole.h + 0.16
+        const still = (uvAt) => (name, x, y, z, i) => name === 'sway' ? STILL : uvAt(i)
 
-        // Tapered, with a rounded head. Turned by hand: a hair off round.
-        const profile = [[0.001, top + 0.045], [0.035, top + 0.036], [0.056, top + 0.008], [0.06, top - 0.03]]
-        for (let i = 1; i <= 5; i++) {
-            const k = i / 5
-            profile.push([0.06 + 0.024 * k + 0.004 * Math.sin(i * 2.1 + seed * 9), (top - 0.03) * (1 - k) - sunk * k])
-        }
-        batch.add(new THREE.LatheGeometry(profile.reverse().map(([r, y]) => new THREE.Vector2(r, y)), 9),
-            m.makeRotationY(seed * 6.28).setPosition(pole.x, pole.y, pole.z),
-            paint((x, y) => tint.copy(WOOD_FOOT).lerp(WOOD, THREE.MathUtils.smoothstep(y - pole.y, 0, 0.9))))
+        const stretch = new THREE.Matrix4().makeScale(1, (height + SUNK) / beam.height, 1)
+        const { uv } = beam.geometry.attributes
+        batch.add(beam.geometry.clone(), m.clone().setPosition(pole.x, pole.y - SUNK, pole.z).multiply(stretch),
+            still((i) => [uv.getX(i), uv.getY(i)]))
 
-        // The knot: three turns of rope.
-        for (let i = 0; i < 3; i++) {
-            const ring = new THREE.TorusGeometry(0.067, 0.014, 5, 12)
-            batch.add(ring, m.makeRotationX(Math.PI / 2 + 0.08 * (i - 1)).setPosition(pole.x, pole.y + pole.h - 0.024 + i * 0.024, pole.z),
-                paint(() => ROPE))
-        }
+        // An iron band where the cables are tied.
+        const w = beam.width + 0.024
+        batch.add(new THREE.BoxGeometry(w, 0.055, w), m.clone().setPosition(pole.x, pole.y + pole.h, pole.z),
+            still(() => ATLAS.iron(0.5)))
 
-        // A few stones holding it up.
-        for (let i = 0; i < 5; i++) {
-            const a = (i / 5 + seed) * Math.PI * 2, r = 0.085 + 0.035 * hash(seed * 40 + i)
-            const stone = new THREE.IcosahedronGeometry(r, 1)
-            m.makeRotationY(a * 3).scale(new THREE.Vector3(1.15, 0.72, 1))
-                .setPosition(pole.x + Math.cos(a) * 0.15, pole.y + r * 0.25, pole.z + Math.sin(a) * 0.15)
-            const shade = 0.86 + 0.24 * hash(seed * 70 + i)
-            batch.add(stone, m, paint(() => tint.copy(STONE).multiplyScalar(shade)))
-        }
+        const collider = addPostCollider(this.experience.world?.physics, pole)
+        if (collider) this.colliders.push(collider)
     }
 
     _strand(wood, bulbs, halos, { from, to, sag }, index) {
@@ -207,7 +163,7 @@ export default class StringLights {
         const steps = Math.ceil(flat / 0.22)
         const curve = new THREE.CatmullRomCurve3(Array.from({ length: steps + 1 }, (_, i) => at(i / steps)))
         const still = new THREE.Matrix4()
-        const cable = CABLE.toArray()
+        const cable = ATLAS.black()
         wood.add(new THREE.TubeGeometry(curve, steps, 0.013, 5), still,
             (name, x, y, z) => name === 'sway' ? sway(along(x, z), 0) : cable)
 
@@ -221,7 +177,7 @@ export default class StringLights {
             const s = sway(t, BULB_DROP + BULB_R)
             const id = index * 31 + i
             const size = 0.92 + 0.16 * hash(id * 1.7)
-            const holder = HOLDER.toArray()
+            const holder = ATLAS.iron(0.9)
             // One rigid piece: every vertex moves as the bulb does.
             wood.add(new THREE.CylinderGeometry(0.02, 0.032, BULB_DROP, 7), m.makeTranslation(p.x, p.y - BULB_DROP / 2 + 0.008, p.z),
                 (name) => name === 'sway' ? s : holder)
@@ -252,13 +208,15 @@ export default class StringLights {
             .mul(sin(time.mul(info.x.mul(0.9).add(0.8)).add(info.x.mul(40))).mul(0.07).add(0.95))
     }
 
-    _woodMaterial() {
-        const material = new THREE.MeshLambertNodeMaterial({ vertexColors: true })
+    _woodMaterial(map) {
+        const material = createStylizedPropNodeMaterial({ map })
         material.name = 'StringLightsWood'
-        material.positionNode = positionLocal.add(this._swayed(attribute('sway', 'vec4')))
-        // Thin cables and occlusion do not mix: a dark fringe along each one.
-        excludeFromAO(material)
-        return applyDefaultLighting(material)
+        const sway = attribute('sway', 'vec4')
+        material.positionNode = positionLocal.add(this._swayed(sway))
+        // Occlusion on the poles, as on any fence, but not on the cables: thin
+        // as they are, it leaves a dark fringe along each one.
+        material.mrtNode = mrt({ [AO_MASK]: vec4(sway.w.lessThan(0).select(float(1), float(0)), 0, 0, 1) })
+        return material
     }
 
     _bulbMaterial() {
@@ -322,20 +280,9 @@ export default class StringLights {
         })
     }
 
-    _buildColliders() {
-        const { world, RAPIER } = this.experience.world?.physics ?? {}
-        if (!world || !RAPIER) return
-        for (const name in POLES) {
-            const { x, y, z, h } = POLES[name]
-            const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + h / 2, z))
-            this.colliders.push(world.createCollider(
-                RAPIER.ColliderDesc.cylinder(h / 2, 0.16).setFriction(0.7).setRestitution(0)
-                    .setActiveCollisionTypes(RAPIER.ActiveCollisionTypes.DEFAULT | RAPIER.ActiveCollisionTypes.KINEMATIC_FIXED),
-                body))
-        }
-    }
-
     update() {
+        if (!this.ready) this._build()
+        if (!this.ready) return
         const night = this.experience.world?.environment?.lampFactor ?? 0
         this.uNight.value = night
         // Not drawn at all by day: an additive quad at zero still dirties what

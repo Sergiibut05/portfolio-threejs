@@ -82,13 +82,16 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - La cámara normal nunca mira por encima del horizonte (el borde superior de la pantalla queda a −2,2°): el cielo que se ve andando es la parte de la cúpula por DEBAJO de y = 0, que asoma por la curvatura. Por eso el campo de estrellas baja hasta `uStarFloor` (0,42, seno del ángulo; `#debug` «Hasta dónde bajan») y todos los desvanecidos se miden desde ahí. Con `uBigStarCells` = 6 una fila de estrellas grandes cae a 4–11° bajo el horizonte, entre el borde de la pantalla y las copas.
 - Nubes solo de día: se multiplican por `1 − smoothstep(0,1, 0,5, skyNightFactor)`.
 
-## Guirnaldas de la hoguera
+## Guirnaldas de la hoguera y poste de señales
 
-`World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas, todo generado por código en 3 draws (madera y cable, bombillas, halos).
+`World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas en 3 draws (madera y cable, bombillas, halos). `World/SignPost.js`: cinco flechas junto a la casa, 2 draws (madera, letras).
 
-- Alturas y sitios medidos: atadas a 2,55–2,6 m y colgando hasta ~2,15 m quedan dentro del plano de la cámara normal (a 3 m se salen por arriba). Ninguna tira al sur: cruzaría la cara del personaje. A troncos no: las copas empiezan a ~1 m y el cable pasaría entre las hojas.
+- **Madera**: tiene que ser la de vallas y farolas. `scene/PropParts.js` saca la viga vertical de `post.glb` con sus uv (`lampPostBeam`) y da los uv del atlas para lo demás (`ATLAS`); material `createStylizedPropNodeMaterial`. Los postes redondos con colores propios no gustaron.
+- Postes en la línea entre tierra y hierba (más adentro parecían puestos en medio), sin tocar copas ni caminos. Atados a 2,55–2,6 m y colgando hasta ~2,1 m: a 3 m se salen por arriba del plano normal. Ninguna tira al sur: cruzaría la cara del personaje. A troncos no: las copas empiezan a ~1 m.
 - Se encienden con las farolas (`lampFactor`), una detrás de otra según `STRANDS`.
-- La brisa es un seno en el vertex. Cable, casquillo, bombilla y halo llevan el mismo atributo `sway`; si uno no lo lleva, se separan.
+- La brisa es un seno en el vertex. Cable, casquillo, bombilla y halo llevan el mismo atributo `sway`; si uno no lo lleva, se separan. Los postes llevan `w = -1`: así reciben GTAO y los cables no.
+- Cartel: cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`MAX_TURN`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
+- Ambos esperan a `postModel` y `tinyAtlas` (llegan tarde). Sus colliders están excluidos del brazo de la cámara orbital en `Camera._orbitFilter`: un poste nuevo hay que añadirlo ahí.
 
 ## Árboles y arbustos pictóricos
 

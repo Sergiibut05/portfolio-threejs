@@ -16,6 +16,7 @@ import Confetti from './Confetti.js'
 import Ball from './Ball.js'
 import StreetLamps from './StreetLamps.js'
 import StringLights from './StringLights.js'
+import SignPost from './SignPost.js'
 import HouseWindows from './HouseWindows.js'
 import ScoreboardScreen from './ScoreboardScreen.js'
 import ScoreboardInteractive from './ScoreboardInteractive.js'
@@ -212,6 +213,7 @@ export default class World {
         this.ball = new Ball()
         this.streetLamps = new StreetLamps() // pole lights (glow + fireflies at night)
         this.stringLights = new StringLights() // garlands over the campfire
+        this.signPost = new SignPost() // which way everything is, by the house
         this.houseWindows = new HouseWindows() // panes: black by day, lit at night
         // Live ranking screens. Both boards ship in InfoBoard.glb: the
         // pitch one ('scoreboard') and the beach one ('scoreboard.001'),
@@ -623,6 +625,7 @@ export default class World {
             this.streetLamps.update()
         }
         this.stringLights?.update()
+        this.signPost?.update()
         if (this.scoreboardScreen) {
             this.scoreboardScreen.update()
         }
