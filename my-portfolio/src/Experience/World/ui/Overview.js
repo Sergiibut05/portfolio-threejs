@@ -755,6 +755,7 @@ export default class Overview {
     _projects(c) {
         const s = this._section('ov-projects', c.projects.title, c.projects.blurb)
         const items = c.projects.items
+        const groups = c.projects.groups
         const pad = (n) => String(n).padStart(2, '0')
         const hasPointer = matchMedia('(hover: hover) and (pointer: fine)').matches
         const noMotion = matchMedia('(prefers-reduced-motion: reduce)').matches ||
@@ -810,6 +811,7 @@ export default class Overview {
         // ── The index ────────────────────────────────────────────────────
         const list = el('ol', 'ov-work-list')
         const rows = []
+        const cells = []
 
         let active = -1
         let videoTimer = null
@@ -1065,8 +1067,44 @@ export default class Overview {
             }
         }
 
+        // ── The two tabs ─────────────────────────────────────────────────
+        // One list with the rows of the other tab hidden, not two lists: a
+        // row keeps one index for its whole life, which is what the skill
+        // tiles point at and what decides which way the picture wipes.
+        const tabs = el('div', 'ov-work-tabs ov-reveal')
+        tabs.setAttribute('role', 'group')
+        tabs.setAttribute('aria-label', c.projects.groupsLabel)
+        const tabButtons = groups.map((g) => {
+            const b = txt('button', 'ov-work-tab', g.label)
+            b.type = 'button'
+            b.addEventListener('click', () => {
+                if (g.id === group) return
+                // Back to the one you left, or the first of the tab.
+                const at = lastOf[g.id] ?? items.findIndex((p) => p.group === g.id && !p.upcoming)
+                setGroup(g.id)
+                select(at)
+            })
+            tabs.appendChild(b)
+            return b
+        })
+        let group = null
+        const lastOf = {}
+        const setGroup = (id) => {
+            if (id === group) return
+            const arriving = group !== null
+            group = id
+            groups.forEach((g, n) => {
+                tabButtons[n].setAttribute('aria-pressed', String(g.id === id))
+                if (g.id === id) tabs.style.setProperty('--tab-i', n)
+            })
+            cells.forEach((li, i) => { li.hidden = items[i].group !== id })
+            list.classList.toggle('is-swapped', arriving)
+        }
+
         const select = (i, first = false) => {
             if (i === active || !items[i] || items[i].upcoming) return
+            setGroup(items[i].group)
+            lastOf[items[i].group] = i
             // Which way along the list, before `active` is overwritten. Going
             // back up runs the same frontier in the opposite direction, which
             // is what stops the index feeling like a slideshow that only goes
@@ -1120,10 +1158,14 @@ export default class Overview {
 
         items.forEach((p, i) => {
             const li = el('li', 'ov-work-item ov-reveal')
+            // Numbered, and staggered, within its own tab.
+            const n = items.slice(0, i).filter((q) => q.group === p.group).length
+            li.style.setProperty('--i', n + 2)
+            cells.push(li)
 
             if (p.upcoming) {
                 const quiet = el('div', 'ov-work-row ov-work-row--soon')
-                quiet.appendChild(txt('span', 'ov-work-num', pad(i + 1)))
+                quiet.appendChild(txt('span', 'ov-work-num', pad(n + 1)))
                 const body = el('span', 'ov-work-body')
                 body.appendChild(txt('span', 'ov-work-name', p.title))
                 body.appendChild(txt('span', 'ov-work-line', p.tagline))
@@ -1150,7 +1192,7 @@ export default class Overview {
             // there and is the only thing on screen that claims to be one.
             const row = el('button', 'ov-work-row')
             row.type = 'button'
-            row.appendChild(txt('span', 'ov-work-num', pad(i + 1)))
+            row.appendChild(txt('span', 'ov-work-num', pad(n + 1)))
             const body = el('span', 'ov-work-body')
             body.appendChild(projectName(p.title))
             body.appendChild(txt('span', 'ov-work-line', p.tagline))
@@ -1169,7 +1211,7 @@ export default class Overview {
 
         // Up and down move through the work; Home and End jump the ends.
         list.addEventListener('keydown', (e) => {
-            const live = rows.filter(Boolean)
+            const live = rows.filter((r, i) => r && items[i].group === group)
             const at = live.indexOf(document.activeElement)
             if (at < 0) return
             let next = null
@@ -1182,7 +1224,16 @@ export default class Overview {
             next.focus()
         })
 
-        wrap.append(list, figure)
+        // Selecting shows the row's tab, so a skill tile can reach a project
+        // whose tab is closed (a hidden row cannot take the focus itself).
+        this._showProject = (i) => {
+            select(i)
+            rows[i]?.focus({ preventScroll: true })
+        }
+
+        const index = el('div', 'ov-work-index')
+        index.append(tabs, list)
+        wrap.append(index, figure)
         s.appendChild(wrap)
 
         const firstReal = items.findIndex((p) => !p.upcoming)
@@ -1419,7 +1470,7 @@ export default class Overview {
          * The one it has now is not the same shape as the others -- no "What",
          * no "Where" -- and it says the only thing about this section that is
          * worth saying out loud: every name below links to something you can
-         * open. That is the whole reason it is twelve tiles of evidence rather
+         * open. That is the whole reason it is sixteen tiles of evidence rather
          * than thirty tiles of vocabulary.
          */
         const s = this._section('ov-skills', c.skills.title, c.skills.blurb)
@@ -1449,12 +1500,11 @@ export default class Overview {
                 go.setAttribute('aria-label',
                     c.skills.goTo.replace('{name}', place.label))
                 go.addEventListener('click', () => {
-                    // Focusing the row is what selects it, so the frame is
-                    // already showing that project by the time the scroll
-                    // arrives -- and the reader lands with the keyboard on it.
+                    // Chosen before the scroll arrives, so the frame is already
+                    // showing that project -- and the reader lands with the
+                    // keyboard on it.
                     this._goTo('ov-projects')
-                    const rows = this.main.querySelectorAll('.ov-work-row')
-                    rows[place.index]?.focus?.({ preventScroll: true })
+                    this._showProject?.(place.index)
                 })
                 used.appendChild(go)
             })
@@ -1465,9 +1515,9 @@ export default class Overview {
         s.appendChild(grid)
 
         // ── The tail ─────────────────────────────────────────────────────
-        // Twelve tiles is a cut, not the whole truth, and this line is where
+        // Sixteen tiles is a cut, not the whole truth, and this line is where
         // that gets admitted. It used to admit it twice: a second list of six
-        // more names, in the same tone, directly under twelve that each had a
+        // more names, in the same tone, directly under tiles that each had a
         // project attached. Those six had nothing attached, so they read as
         // the keyword padding the tiles were built to replace -- and a list of
         // skills with no evidence is the exact thing this section exists to

@@ -95,6 +95,10 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - Ver a través: ventana redonda en pantalla alrededor del personaje, cortada solo en las hojas cuyo CENTRO está delante de él (rampa de ~0,8 m, sin saltos), con borde de tramado 4×4 (como la cámara de Animal Crossing) y radio en metros proyectado a su distancia. Solo se abre (`seeAmount`, ~0,12 s al abrir, ~0,3 s al cerrar) mientras alguna copa (cilindro por planta en `_crowns`) cruza el segmento cámara → personaje; si no, las copas quedan intactas.
 - `world.trees` sigue siendo `[{ references, colliders, shadowRadius, update }]` (árboles y arbustos; `colliders` de arbustos vacío): de ahí salen las sombras de mancha, los rayos al suelo y la cámara orbital.
 
+## Proyectos: dos listas
+
+`World/ui/projectsData.js`: `PROJECTS` va por ÍNDICE con los tres puestos 3D (no reordenar ni intercalar) y `AI_PROJECTS` sale solo en el Quick Overview (pestaña «IA y Big Data»). El overview las junta en una sola lista con `group`; cambiar de pestaña oculta filas, así cada proyecto conserva su índice y las habilidades (`skillEvidence`) pueden abrirlo desde la otra pestaña (`_showProject`). Los textos en español viven en los datos y los ingleses en `locales/en.js` (por id o por posición). El vídeo de las elecciones es una animación hecha con las 20.000 simulaciones del repositorio del modelo; el sísmico, el panel real con una respuesta guardada de su API.
+
 ## Suelo: tierra y arena
 
 Punto medio entre dibujo y material: **tres tonos cercanos con borde suave** (`uGroundEdge` 0,1) y una textura muy tenue encima (`uGroundDabs`, `uGroundGrain`, 0,09). Se probaron los dos extremos: manchas difusas con mucho grano parecían una foto al lado de la hierba, y tonos planos con borde duro (0,012) quedaban demasiado cartoon. Las piedrecitas pintadas gustan: conservarlas.

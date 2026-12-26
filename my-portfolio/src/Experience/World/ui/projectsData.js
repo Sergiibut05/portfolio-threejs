@@ -1,6 +1,7 @@
 /**
- * projectsData — content shown by the project carts (west play area).
- * One entry per cart plane (cart1 / cart2 / cart3). Recruiter-friendly:
+ * projectsData — content shown by the project carts (west play area) and by
+ * the Quick Overview. PROJECTS has one entry per cart plane (cart1 / cart2 /
+ * cart3); AI_PROJECTS, below, is overview-only. Recruiter-friendly:
  * short, large, scannable text — no walls of prose.
  */
 
@@ -123,6 +124,60 @@ export const PROJECTS = [
         links: [
             { label: 'Ver la web', url: 'https://sql-prototype.vercel.app' },
             { label: 'Código en GitHub', url: 'https://github.com/Sergiibut05/sql-prototype' }
+        ]
+    }
+]
+
+/**
+ * AI & Big Data — the second tab of the overview's Projects section.
+ *
+ * Its own list and not three more entries above: PROJECTS is index-matched to
+ * the 3D stands, and there is no stand for these.
+ */
+export const AI_PROJECTS = [
+    {
+        id: 'seismic',
+        title: 'Seismic Observatory',
+        tagline: 'Terremotos en tiempo real: Kafka y PySpark juntan dos redes sísmicas en un globo 3D',
+        // El panel real, grabado con una respuesta guardada de su propia API
+        // (24 h, 432 terremotos). El publicado en Netlify solo tiene datos
+        // mientras el backend está encendido: por eso el enlace es el vídeo.
+        spread: {
+            image: '/models/carts/seismic.webp',
+            imageSm: '/models/carts/seismic-sm.webp',
+            video: { webm: '/models/carts/seismic.webm', mp4: '/models/carts/seismic.mp4' }
+        },
+        figures: [
+            { value: '2', label: 'fuentes en directo, USGS y EMSC' },
+            { value: '7', label: 'servicios en Docker' },
+            { value: '60 s', label: 'entre consultas a cada fuente' }
+        ],
+        stack: ['Python', 'Apache Kafka', 'PySpark', 'PostgreSQL', 'FastAPI', 'Angular', 'TypeScript', 'Three.js', 'Docker'],
+        links: [
+            { label: 'Ver la demo', url: 'https://youtu.be/sGycpZkdeCE' },
+            { label: 'Código en GitHub', url: 'https://github.com/Sergiibut05/seismic-observatory-kafka' }
+        ]
+    },
+    {
+        id: 'elections',
+        title: 'Spain 2026 Election Model',
+        tagline: 'Un modelo bayesiano que junta las encuestas, corrige su sesgo y simula la noche electoral',
+        // Animación hecha con las simulaciones del repositorio
+        // (simulaciones_escanos_base.csv.gz), no con datos de muestra.
+        spread: {
+            image: '/models/carts/elections.webp',
+            imageSm: '/models/carts/elections-sm.webp',
+            video: { webm: '/models/carts/elections.webm', mp4: '/models/carts/elections.mp4' }
+        },
+        figures: [
+            { value: '107', label: 'encuestas' },
+            { value: '28', label: 'encuestadoras' },
+            { value: '20k', label: 'elecciones simuladas' }
+        ],
+        stack: ['Python', 'PyMC', 'pandas', 'NumPy', 'Matplotlib', 'Jupyter'],
+        links: [
+            { label: 'Abrir en Colab', url: 'https://colab.research.google.com/github/Sergiibut05/elecciones-29N-2026/blob/main/Elecciones_29N_modelo_bayesiano.ipynb' },
+            { label: 'Código en GitHub', url: 'https://github.com/Sergiibut05/elecciones-29N-2026' }
         ]
     }
 ]

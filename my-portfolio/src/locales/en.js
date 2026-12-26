@@ -23,7 +23,7 @@ export default {
         },
 
         hero: {
-            role: 'Cross-platform app developer',
+            role: 'Software Developer · AI & Big Data Specialisation',
             enter: 'Enter the world',
             enterLoading: 'Getting the world ready',
             cv: 'Download CV',
@@ -55,14 +55,15 @@ export default {
             // here spends the reader's attention on something they are about
             // to be told properly.
             story: [
-                '**Multiplatform App Development** diploma at Málaga ' +
-                'TechPark. **Frontend and backend**, and outside work I ' +
-                'usually end up doing the graphics.'
+                'Qualified in **Multiplatform App Development** and now ' +
+                'specialising in **AI and Big Data**, with Accenture. I go ' +
+                'from the interface down to the data, and outside work I ' +
+                'usually end up doing graphics.'
             ],
             basedLabel: 'Based in',
             basedValue: 'Málaga, Spain',
             focusLabel: 'What I do',
-            focusValue: 'Web · Mobile · 3D',
+            focusValue: 'Web · AI and data · 3D',
             langsLabel: 'Languages',
             langsValue: 'Native Spanish and Ukrainian · English C1',
             madeTitle: 'This site, under the hood',
@@ -81,6 +82,9 @@ export default {
             title: 'Projects',
             blurb: 'What I have built and actually shipped.',
             stack: 'Stack',
+            groupsLabel: 'Kind of project',
+            groupApps: 'Web & apps',
+            groupAi: 'AI & Big Data',
             stageLabel: 'Projects, one at a time',
             slideLabel: 'Project {n} of {total}',
             hint: 'Drag, or use the arrows',
@@ -147,6 +151,16 @@ export default {
                         'requests, and a 149 KB JS budget that **fails the build** if it slips.'
                     ],
                     links: ['Visit the site']
+                },
+                seismic: {
+                    figures: ['live sources, USGS and EMSC', 'services in Docker', 'between calls to each source'],
+                    tagline: 'Earthquakes in real time: Kafka and PySpark merge two seismic networks onto a 3D globe',
+                    links: ['Watch the demo', 'Code on GitHub']
+                },
+                elections: {
+                    figures: ['polls', 'pollsters', 'simulated elections'],
+                    tagline: 'A Bayesian model that pools the polls, corrects their bias and simulates election night',
+                    links: ['Open in Colab', 'Code on GitHub']
                 }
             }
         },
@@ -165,21 +179,23 @@ export default {
             experienceItems: [
                 {
                     role: 'Software Developer',
-                    detail: 'Second placement of the dual vocational programme: web ' +
-                        'and mobile development on the company\'s real projects.'
+                    detail: 'Second placement of the dual programme, on the team behind ' +
+                        'ConneXIA, an assistant that queries databases in plain ' +
+                        'language. I built the web app in Angular SSR and integrated ' +
+                        'AI with n8n flows, agents and MCP servers.'
                 },
                 {
                     role: 'Software Developer',
-                    detail: 'First placement of the dual programme: Angular, Ionic ' +
-                        'and Firebase on the company\'s apps and WordPress on its ' +
-                        'client sites. I took over updating its own landing page.'
+                    detail: 'First placement of the dual programme: Angular, Ionic, ' +
+                        'Firebase and WordPress. I took over updating the company\'s ' +
+                        'own landing page.'
                 }
             ],
             educationItems: [
                 {
                     title: 'Specialisation Course in Artificial Intelligence and Big Data',
-                    detail: 'A Junta de Andalucía programme run with Accenture, ' +
-                        'with classes held at their offices.'
+                    detail: 'Machine learning, AI programming and big data systems. ' +
+                        'Run with Accenture, with classes at their offices.'
                 },
                 {
                     title: 'Higher VET Diploma — Multiplatform Application Development',
@@ -208,9 +224,11 @@ export default {
             // reordering the data cannot silently mislabel a row.
             groupNames: {
                 'Lenguajes': 'Languages',
-                'Frameworks y plataformas': 'Frameworks & platforms',
-                'Bases de datos': 'Databases',
-                'Diseño y 3D': 'Design & 3D'
+                'Datos e IA': 'Data & AI',
+                'Frontend': 'Front end',
+                'Backend': 'Back end',
+                'Móvil y 3D': 'Mobile & 3D',
+                'Herramientas': 'Tooling'
             },
             softTitle: 'Soft skills',
             soft: [
@@ -244,18 +262,19 @@ export default {
        overview.* and are shared, not duplicated. */
     profile: {
         quickBio:
-            'Qualified in **Multiplatform App Development** at Málaga TechPark. ' +
-            'I build **web and mobile** applications, and interactive experiences ' +
-            'are what I am drawn to: this 3D world is one of them.',
+            '**Software developer** in Málaga, now specialising in **Artificial ' +
+            'Intelligence and Big Data**. I build whole applications, from the ' +
+            'interface down to the data, and this 3D world is one of them.',
         fullBio: [
-            'I work with **Angular, TypeScript and Kotlin**, and I am as comfortable ' +
-            'on the frontend as on the backend. I did my **internship** at ' +
-            'Aliqindoi, on the company\'s real projects from day one.',
-            'I speak **Spanish and Ukrainian** natively, and hold a Cambridge-certified ' +
-            '**C1 in English**.',
-            'I like **finishing things properly**: deployed, working and actually ' +
-            'usable. Outside work I am usually learning something new, generally ' +
-            'graphics or game development.'
+            'I am qualified in **Multiplatform App Development** and taking the ' +
+            '**AI and Big Data specialisation** at CPIFP Alan Turing with Accenture: ' +
+            'machine learning, Kafka and PySpark, with projects of my own.',
+            'At **Aliqindoi** I built the web app for **ConneXIA**, an assistant that ' +
+            'lets people query a database with ordinary questions instead of SQL. I ' +
+            'work across **Angular, Node.js, PostgreSQL and Kotlin**.',
+            'This portfolio received an **Awwwards Honorable Mention**.',
+            'I speak **Spanish and Ukrainian** natively, and hold a Cambridge ' +
+            '**C1 in English**. I am looking for my **first full-time role**.'
         ],
 
         spokenGroup: 'Spoken languages',
@@ -266,7 +285,7 @@ export default {
             'straight in your browser. Here is what is under the hood.',
         btsBodies: [
             'Everything you see is drawn with Three.js, a library that talks directly ' +
-            'to your graphics card. The water, the fire and the swaying grass are made ' +
+            'to your graphics card. The water, the fire and the grass are made ' +
             'with TSL, a modern way of writing them in JavaScript instead of the ' +
             'specialised code it used to take.',
             'A physics engine is what lets the character walk, climb steps and not ' +

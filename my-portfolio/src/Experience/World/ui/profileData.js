@@ -2,7 +2,7 @@
  * profileData — all the personal/portfolio content shown by the in-house
  * interactives (trophy → certificates, computer → about/experience/BTS).
  * Kept as plain data so texts can be edited without touching UI code.
- * Sources: LinkedIn profile + CV (July 2026).
+ * Sources: LinkedIn profile + CV (December 2026).
  */
 import {
     iconCube, iconPhysics, iconVolume, iconMusic, iconDatabase, iconPalette, iconHeart
@@ -10,7 +10,7 @@ import {
 
 export const LINKS = {
     github: 'https://github.com/Sergiibut05',
-    linkedin: 'https://www.linkedin.com/in/sergii-butrii-4b0729346/',
+    linkedin: 'https://www.linkedin.com/in/sergii-butrii/',
     email: 'sergiibutrii5@gmail.com',
     sunoPlaylist: 'https://suno.com/playlist/e06c4d53-ae99-4c2b-a133-19147e03e5de',
     isaLousberg: 'https://www.isalousberg.com/',
@@ -121,21 +121,21 @@ export const CERTIFICATES = [
 // properly.
 export const ABOUT = {
     quickBio:
-        'Titulado en **Desarrollo de Aplicaciones Multiplataforma** por el Parque ' +
-        'Tecnológico de Málaga. Hago aplicaciones **web y móviles**, y me tiran las ' +
-        'experiencias interactivas: este mundo 3D es una de ellas.',
+        '**Desarrollador de software** en Málaga, ahora especializándome en ' +
+        '**Inteligencia Artificial y Big Data**. Hago aplicaciones completas, de la ' +
+        'interfaz a los datos, y este mundo 3D es una de ellas.',
     fullBio: [
-        'Trabajo con **Angular, TypeScript y Kotlin**, y me muevo igual en el ' +
-        'frontend que en el backend. La parte de **FP Dual** la hice en Aliqindoi, ' +
-        'en proyectos reales de la empresa desde el primer día.',
-        // Sin la nota del examen. "(CAE, 190 puntos)" es dato de expediente:
-        // a quien le importe el detalle lo tiene en el certificado, en la
-        // pestaña de titulos, y aqui solo frenaba la frase.
+        'Soy titulado en **Desarrollo de Aplicaciones Multiplataforma** y curso la ' +
+        '**especialización en IA y Big Data** del CPIFP Alan Turing con Accenture: ' +
+        'machine learning, Kafka y PySpark, con proyectos propios.',
+        'En **Aliqindoi** construí la web de **ConneXIA**, un asistente que deja ' +
+        'consultar una base de datos con preguntas normales en lugar de SQL. Me ' +
+        'muevo entre **Angular, Node.js, PostgreSQL y Kotlin**.',
+        'Este portfolio recibió una **Honorable Mention en Awwwards**.',
+        // Sin la nota del examen: a quien le importe el detalle lo tiene en el
+        // certificado, en la pestaña de titulos, y aqui solo frenaba la frase.
         'Hablo **español y ucraniano** como lenguas maternas, y tengo el **C1 de ' +
-        'inglés** certificado por Cambridge.',
-        'Me gusta **rematar las cosas**: que se desplieguen, que funcionen y que se ' +
-        'puedan usar. Fuera del trabajo casi siempre ando aprendiendo algo nuevo, ' +
-        'normalmente gráficos o desarrollo de videojuegos.'
+        'inglés** de Cambridge. Busco mi **primer empleo a jornada completa**.'
     ]
 }
 
@@ -145,7 +145,9 @@ export const EXPERIENCE = [
         role: 'Desarrollador de software',
         org: 'Aliqindoi · Málaga',
         period: 'Enero 2026 — Mayo 2026',
-        detail: 'Segunda estancia del programa de FP Dual: desarrollo web y móvil en proyectos reales de la empresa.'
+        detail: 'Segunda estancia de FP Dual, en el equipo de ConneXIA, un asistente ' +
+            'que consulta bases de datos en lenguaje natural. Hice la aplicación web ' +
+            'en Angular SSR e integré IA con flujos de n8n, agentes y servidores MCP.'
     },
     {
         role: 'Desarrollador de software',
@@ -153,9 +155,8 @@ export const EXPERIENCE = [
         period: 'Marzo 2025 — Junio 2025',
         // Del CV, resumido. La version larga (WooCommerce, Divi, Gravity Forms)
         // vive alli; aqui caben las herramientas y el entregable.
-        detail: 'Primera estancia del programa dual: Angular, Ionic y Firebase ' +
-            'en las apps de la empresa y WordPress en las webs de cliente. Me ' +
-            'encargué de actualizar su propia landing.'
+        detail: 'Primera estancia de FP Dual: Angular, Ionic, Firebase y WordPress. ' +
+            'Me encargué de actualizar la landing de la propia empresa.'
     }
 ]
 
@@ -166,8 +167,8 @@ export const EDUCATION = [
         title: 'Curso de Especialización en Inteligencia Artificial y Big Data',
         org: 'CPIFP Alan Turing · Accenture, Building I+D6 (Málaga)',
         period: '2026 — Actualidad',
-        detail: 'Programa de la Junta de Andalucía en colaboración con Accenture, ' +
-            'con las clases en sus oficinas.'
+        detail: 'Machine learning, programación de IA y sistemas de big data. ' +
+            'Con Accenture, y las clases en sus oficinas.'
     },
     {
         title: 'CFGS Desarrollo de Aplicaciones Multiplataforma (DAM)',
@@ -184,10 +185,12 @@ export const EDUCATION = [
 ]
 
 export const SKILLS = [
-    { group: 'Lenguajes', items: ['Java', 'JavaScript', 'TypeScript', 'Kotlin', 'HTML', 'CSS'] },
-    { group: 'Frameworks y plataformas', items: ['Angular', 'Ionic', 'Android Studio', 'Git', 'Vite'] },
-    { group: 'Bases de datos', items: ['MySQL', 'PostgreSQL', 'Firebase'] },
-    { group: 'Diseño y 3D', items: ['Blender', 'Figma', 'Three.js', 'TSL · WebGPU'] },
+    { group: 'Lenguajes', items: ['Python', 'Java', 'JavaScript', 'TypeScript', 'Kotlin', 'SQL', 'GLSL'] },
+    { group: 'Datos e IA', items: ['PySpark', 'Apache Kafka', 'Machine Learning', 'pandas', 'NumPy', 'PyMC', 'Jupyter', 'Streamlit', 'n8n', 'MCP'] },
+    { group: 'Frontend', items: ['Angular', 'Angular SSR', 'React', 'Next.js', 'Ionic', 'Tailwind CSS'] },
+    { group: 'Backend', items: ['Node.js', 'Express', 'Prisma', 'FastAPI', 'PostgreSQL', 'MySQL', 'Firebase', 'Supabase'] },
+    { group: 'Móvil y 3D', items: ['Android Studio', 'Three.js', 'TSL · WebGPU', 'Rapier', 'Blender'] },
+    { group: 'Herramientas', items: ['Git', 'Docker', 'CI/CD', 'Playwright', 'Stripe', 'Figma', 'Jira'] },
     { group: 'Idiomas', items: ['Español (nativo)', 'Ucraniano (nativo)', 'Inglés (C1)'] }
 ]
 
@@ -201,7 +204,7 @@ export const BEHIND_THE_SCENES = [
         icon: iconCube,
         title: 'Gráficos: Three.js y TSL',
         body: 'Todo lo que ves se dibuja con Three.js, una librería que habla directamente con ' +
-            'tu tarjeta gráfica. El agua, el fuego y la hierba meciéndose están hechos con TSL, ' +
+            'tu tarjeta gráfica. El agua, el fuego y la hierba están hechos con TSL, ' +
             'una forma moderna de programar esos efectos escribiendo JavaScript en lugar del ' +
             'código especializado de siempre.'
     },

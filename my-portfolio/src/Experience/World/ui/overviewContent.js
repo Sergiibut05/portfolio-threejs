@@ -14,7 +14,7 @@ import i18n from '../../Utils/i18n.js'
 import {
     LINKS, CERTIFICATES, EXPERIENCE, EDUCATION, SKILLS, BEHIND_THE_SCENES
 } from './profileData.js'
-import { PROJECTS } from './projectsData.js'
+import { PROJECTS, AI_PROJECTS } from './projectsData.js'
 
 /** Escape, then apply the same `**bold**` convention the project carts use. */
 export function richText(str) {
@@ -108,7 +108,7 @@ const isSpokenLanguages = (group) => /^idiomas$/i.test(group)
  * currently looking at IS the portfolio piece.
  *
  * Ordered the way a stack is read: interface, then the things behind it, then
- * the graphics.
+ * the data, then the graphics.
  */
 const CORE_SKILLS = [
     { name: 'TypeScript', match: ['TypeScript'] },
@@ -120,7 +120,11 @@ const CORE_SKILLS = [
     // that is the name in the project's stack and the evidence has to
     // resolve either way.
     { name: 'Python', match: ['Python', 'FastAPI'] },
+    { name: 'Apache Kafka', match: ['Apache Kafka'] },
+    { name: 'PySpark', match: ['PySpark'] },
+    { name: 'PyMC', match: ['PyMC'] },
     { name: 'PostgreSQL', match: ['PostgreSQL'] },
+    { name: 'Docker', match: ['Docker'] },
     { name: 'Firebase', match: ['Firebase'], site: true },
     { name: 'Stripe', match: ['Stripe'] },
     { name: 'Three.js', match: ['Three.js'], site: true },
@@ -191,7 +195,13 @@ export function getContent() {
     // Hoisted: the stage's order is also the order the skill tiles point into,
     // and an index that disagreed between the two would send a reader to the
     // wrong project.
-    const ordered = overviewOrder(collapseUpcoming(PROJECTS))
+    //
+    // Both tabs of Projects live in this ONE list, told apart by `group`, so
+    // that index stays a single number.
+    const ordered = [
+        ...overviewOrder(collapseUpcoming(PROJECTS)).map((p) => ({ ...p, group: 'apps' })),
+        ...AI_PROJECTS.map((p) => ({ ...p, group: 'ai' }))
+    ]
 
     return {
         name: 'Sergii Butrii',
@@ -246,6 +256,11 @@ export function getContent() {
             title: t('projects.title'),
             blurb: t('projects.blurb'),
             stackLabel: t('projects.stack'),
+            groupsLabel: t('projects.groupsLabel'),
+            groups: [
+                { id: 'apps', label: t('projects.groupApps') },
+                { id: 'ai', label: t('projects.groupAi') }
+            ],
             stageLabel: t('projects.stageLabel'),
             slideLabel: t('projects.slideLabel'),
             hint: t('projects.hint'),
@@ -258,6 +273,7 @@ export function getContent() {
                 if (isUpcoming(p)) {
                     return {
                         id: p.id,
+                        group: p.group,
                         upcoming: true,
                         title: t('projects.upcomingTitle'),
                         tagline: t('projects.upcomingBody')
@@ -266,6 +282,7 @@ export function getContent() {
                 const tp = translateProject(p)
                 return {
                     id: p.id,
+                    group: p.group,
                     upcoming: false,
                     // The data has always marked the strongest project; until
                     // now it only reordered the list and the card looked like

@@ -32,11 +32,10 @@ export default {
             // CV ("titulado en...", "con estancia de prácticas en...") y el
             // diploma ya se cuenta en Sobre mí, donde toca.
             //
-            // El titulo real, no una lista de disciplinas: es lo que dice el
-            // grado y es lo que buscaria alguien filtrando candidatos. Malaga
-            // sale en el rail de datos de Sobre mi, asi que no hace falta
-            // arrastrarla tambien aqui.
-            role: 'Desarrollador de apps multiplataforma',
+            // El mismo titular que el CV, palabra por palabra en ingles: es lo
+            // que buscaria alguien filtrando candidatos. Malaga sale en el
+            // rail de datos de Sobre mi.
+            role: 'Desarrollador de software · Especialización en IA y Big Data',
             enter: 'Entrar al mundo',
             enterLoading: 'Preparando el mundo',
             cv: 'Descargar CV',
@@ -67,15 +66,15 @@ export default {
             // gasta la atencion del lector en algo que esta a punto de leer
             // bien contado.
             story: [
-                'Grado superior en **Desarrollo de Aplicaciones ' +
-                'Multiplataforma**, en el Parque Tecnológico de Málaga. ' +
-                '**Frontend y backend**, y fuera del trabajo casi siempre ' +
-                'acabo con gráficos.'
+                'Titulado en **Desarrollo de Aplicaciones Multiplataforma** y ' +
+                'ahora especializándome en **IA y Big Data**, con Accenture. ' +
+                'Voy de la interfaz a los datos, y fuera del trabajo casi ' +
+                'siempre acabo con gráficos.'
             ],
             basedLabel: 'Dónde',
             basedValue: 'Málaga, España',
             focusLabel: 'A qué me dedico',
-            focusValue: 'Web · Móvil · 3D',
+            focusValue: 'Web · IA y datos · 3D',
             langsLabel: 'Idiomas',
             langsValue: 'Español y ucraniano nativos · Inglés C1',
             madeTitle: 'Este sitio, por dentro'
@@ -85,6 +84,9 @@ export default {
             title: 'Proyectos',
             blurb: 'Lo que he construido y está funcionando de verdad.',
             stack: 'Tecnologías',
+            groupsLabel: 'Tipo de proyecto',
+            groupApps: 'Web y apps',
+            groupAi: 'IA y Big Data',
             stageLabel: 'Proyectos, uno a uno',
             slideLabel: 'Proyecto {n} de {total}',
             hint: 'Arrastra, o usa las flechas',

@@ -29,7 +29,7 @@ const ICON_ITCHIO = `
 
 export const SOCIALS = [
     { node: 'github',   name: 'GitHub',   url: 'https://github.com/Sergiibut05',                          icon: ICON_GITHUB },
-    { node: 'linkedIn', name: 'LinkedIn', url: 'https://www.linkedin.com/in/sergii-butrii-4b0729346/',    icon: ICON_LINKEDIN },
+    { node: 'linkedIn', name: 'LinkedIn', url: 'https://www.linkedin.com/in/sergii-butrii/',    icon: ICON_LINKEDIN },
     { node: 'x',        name: 'X',        url: 'https://x.com/sergiidev5',                                icon: ICON_X },
     { node: 'itchio',   name: 'itch.io',  url: 'https://sergii-but05.itch.io/',                           icon: ICON_ITCHIO }
 ]
