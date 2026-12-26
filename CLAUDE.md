@@ -67,6 +67,10 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 `baseball-pitch-compressed.glb` lleva el color a 2048 en KTX2 ETC1S (`KHR_texture_basisu`): 2,7 MB de GPU en móvil (ETC2) y 5,3 en escritorio (BC7), frente a los 85 del WebP a 4096. A 1024 los bordes de la tierra se ven borrosos de cerca. Sin mapa de normales: el material no lo lee. El `baseball-pitch.glb` es la fuente y conserva los dos a 4096; si se vuelve a exportar, repetir la conversión (paquete npm `ktx2-encoder`, `isUASTC: false`, `qualityLevel: 255`, con mipmaps y sRGB). Antes de meter una textura, mirar sus PÍXELES, no los KB: un WebP de 116 KB eran 85 MB en la gráfica.
 
+## Caché en Vercel
+
+`my-portfolio/vercel.json`: `/assets/*` (lo que Vite genera con huella en el nombre) se guarda un año. Modelos, texturas, sonidos y demás de `static/` NO llevan huella y conservan el mismo nombre al cambiar: se quedan revalidando en cada visita (304, sin volver a bajar). No ampliarles la regla sin renombrar los archivos al cambiarlos, o quien ya entró vería el modelo viejo con el código nuevo.
+
 ## Paredes invisibles
 
 Salen de `Collaiders.glb`; las que le faltan van como cajas en `EXTRA_WALLS` (`PatioScene.js`), para que no se pierdan al reexportarlo. La valla que se ve (`fence_instances.json`) no tiene colisión propia.
