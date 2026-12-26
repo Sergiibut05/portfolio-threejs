@@ -8,33 +8,47 @@ import { ATLAS, PropBatch, addPostCollider, lampPostBeam } from './scene/PropPar
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 
 /**
- * SignPost — the finger post by the house: which way everything is.
+ * SignPost — the finger posts: which way everything is. One by the house and
+ * one at the fork before the bridge, three arrows each. Five on a single post
+ * was a tall thing nobody read.
  *
- * The street lamps' own beam with five wooden arrows on it, in the lamps' and
+ * The street lamps' own beam with wooden arrows on it, in the lamps' and
  * fences' material (see PropParts). The names are painted on a canvas, in the
- * visitor's language, and laid over both faces of each board. Two draws.
+ * visitor's language, and laid over both faces of each board. Two draws for
+ * both posts.
+ *
+ * `boards` go top to bottom, x and z being the place each one points at. The
+ * camera looks north, so a board that pointed straight at a place in the south
+ * would be seen edge on: it turns that way up to `turn`, as far as it can
+ * still be read. By the house, less to the right: one comes at it from there.
  */
-const AT = { x: -2.35, y: 0.204, z: -1.85, h: 2.35, yaw: 0.12 }
-
-/** Top to bottom. x, z: the place it points at. */
-const BOARDS = [
-    { label: 'overview.nav.projects', icon: 'star', x: -45.8, z: 2.2 },
-    { label: 'game.map.fire', icon: 'flame', x: -14.2, z: 3.1 },
-    { label: 'game.map.frisbee', icon: 'disc', x: 6.7, z: 5.7 },
-    { label: 'game.map.social', icon: 'heart', x: -5.0, z: 17.8 },
-    { label: 'game.map.beach', icon: 'wave', x: -0.4, z: 40 }
+const POSTS = [
+    {
+        x: -2.35, y: 0.204, z: -1.85, h: 1.66, yaw: 0.12, turn: { left: 0.7, right: 0.15 },
+        boards: [
+            { label: 'overview.nav.projects', icon: 'star', x: -45.8, z: 2.2 },
+            { label: 'game.map.fire', icon: 'flame', x: -14.2, z: 3.1 },
+            { label: 'game.map.frisbee', icon: 'disc', x: 6.7, z: 5.7 }
+        ]
+    },
+    {
+        x: -28.7, y: 0.204, z: 2.6, h: 1.66, yaw: -0.1, turn: { left: 0.6, right: 0.5 },
+        boards: [
+            { label: 'overview.nav.projects', icon: 'star', x: -45.8, z: 2.2 },
+            { label: 'game.map.social', icon: 'heart', x: -5.0, z: 17.8 },
+            { label: 'game.map.beach', icon: 'wave', x: -0.4, z: 40 }
+        ]
+    }
 ]
-// The camera looks north, so a board that pointed straight at a place in the
-// south would be seen edge on. It turns that way as far as it can still be
-// read: less to the right, since one comes at it from that side.
-const MAX_TURN = { left: 0.7, right: 0.15 }
+const BOARDS = POSTS.flatMap((post) => post.boards.map((board, row) => ({ ...board, post, row })))
 
-const TOP = 2.12                 // centre of the first board
-const STEP = 0.3
-const LENGTH = 1.15              // tail to tip
-const HEIGHT = 0.24
-const TAIL = 0.24                // how much of it sticks out behind the post
-const HEAD = 0.15                // the arrow's point
+const GIRTH = 0.8                // of the lamps' beam
+const TOP = 1.44                 // centre of the first board
+const STEP = 0.255
+const LENGTH = 0.98              // tail to tip
+const HEIGHT = 0.205
+const TAIL = 0.21                // how much of it sticks out behind the post
+const HEAD = 0.13                // the arrow's point
 const THICK = 0.036
 const BEVEL = 0.012
 const SUNK = 0.2
@@ -60,11 +74,15 @@ export default class SignPost {
 
         const wood = new PropBatch({ uv: 2 })
         const paint = new PropBatch({ uv: 2 })
-        const stand = new THREE.Matrix4().makeRotationY(AT.yaw).setPosition(AT.x, AT.y - SUNK, AT.z)
-            .scale(new THREE.Vector3(1, (AT.h + SUNK) / beam.height, 1))
         const beamUv = beam.geometry.attributes.uv
-        wood.add(beam.geometry.clone(), stand, (name, x, y, z, i) => [beamUv.getX(i), beamUv.getY(i)])
-        BOARDS.forEach((board, i) => this._board(wood, paint, board, i, beam.width))
+        for (const post of POSTS) {
+            const stand = new THREE.Matrix4().makeRotationY(post.yaw).setPosition(post.x, post.y - SUNK, post.z)
+                .scale(new THREE.Vector3(GIRTH, (post.h + SUNK) / beam.height, GIRTH))
+            wood.add(beam.geometry.clone(), stand, (name, x, y, z, i) => [beamUv.getX(i), beamUv.getY(i)])
+            const collider = addPostCollider(this.experience.world?.physics, post)
+            if (collider) this.colliders.push(collider)
+        }
+        BOARDS.forEach((board, i) => this._board(wood, paint, board, i, beam.width * GIRTH))
 
         this.wood = new THREE.Mesh(wood.build(), createStylizedPropNodeMaterial({ map: tinyAtlas }))
         this.wood.name = 'SignPostWood'
@@ -72,9 +90,6 @@ export default class SignPost {
         this.paint = new THREE.Mesh(paint.build(), this._paintMaterial())
         this.paint.name = 'SignPostPaint'
         this.experience.scene.add(this.wood, this.paint)
-
-        const collider = addPostCollider(this.experience.world?.physics, AT)
-        if (collider) this.colliders.push(collider)
 
         this._draw()
         i18n.on('change', () => this._draw())
@@ -86,19 +101,20 @@ export default class SignPost {
     // ── Boards ──────────────────────────────────────────────────────────────
 
     /** The board's own frame: +x is where it points, y up, centred on the post. */
-    _board(wood, paint, { x, z }, i, postWidth) {
-        const right = x > AT.x
-        const most = right ? MAX_TURN.right : MAX_TURN.left
-        const turn = THREE.MathUtils.clamp(Math.atan2(z - AT.z, Math.abs(x - AT.x)), -most, most)
+    _board(wood, paint, { x, z, post, row }, i, postWidth) {
+        const right = x > post.x
+        const most = right ? post.turn.right : post.turn.left
+        const turn = THREE.MathUtils.clamp(Math.atan2(z - post.z, Math.abs(x - post.x)), -most, most)
+        const middle = post.y + TOP - row * STEP
         // Which side of the board looks at the camera: its front, pointing
         // right; its back, pointing left. It hangs on that side of the post.
         const facing = right ? 1 : -1
         const yaw = right ? -turn : Math.PI + turn
         const roll = (hash(i) - 0.5) * 0.07
-        const lean = AT.yaw - yaw
+        const lean = post.yaw - yaw
         const out = postWidth / 2 * (Math.abs(Math.cos(lean)) + Math.abs(Math.sin(lean))) + THICK / 2 + BEVEL - 0.01
         const m = new THREE.Matrix4().makeRotationY(yaw)
-            .setPosition(AT.x, AT.y + TOP - i * STEP, AT.z)
+            .setPosition(post.x, middle, post.z)
             .multiply(new THREE.Matrix4().makeTranslation(0, 0, facing * out))
             .multiply(new THREE.Matrix4().makeRotationZ(roll))
 
@@ -116,7 +132,6 @@ export default class SignPost {
         const board = new THREE.ExtrudeGeometry(shape, {
             depth: THICK, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelSegments: 1
         }).translate(0, 0, -THICK / 2)
-        const middle = AT.y + TOP - i * STEP
         const tone = 0.12 * (hash(i + 30) - 0.5)
         wood.add(board, m, (name, x, y) => ATLAS.wood(0.5 + tone + 0.5 * (middle - y) / h))
 

@@ -84,13 +84,13 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 ## Guirnaldas de la hoguera y poste de señales
 
-`World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas en 3 draws (madera y cable, bombillas, halos). `World/SignPost.js`: cinco flechas junto a la casa, 2 draws (madera, letras).
+`World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas en 3 draws (madera y cable, bombillas, halos). `World/SignPost.js`: dos carteles de tres flechas, junto a la casa y en el cruce antes del puente, 2 draws para los dos (madera, letras).
 
 - **Madera**: tiene que ser la de vallas y farolas. `scene/PropParts.js` saca la viga vertical de `post.glb` con sus uv (`lampPostBeam`) y da los uv del atlas para lo demás (`ATLAS`); material `createStylizedPropNodeMaterial`. Los postes redondos con colores propios no gustaron.
 - Postes en la línea entre tierra y hierba (más adentro parecían puestos en medio), sin tocar copas ni caminos. Atados a 2,55–2,6 m y colgando hasta ~2,1 m: a 3 m se salen por arriba del plano normal. Ninguna tira al sur: cruzaría la cara del personaje. A troncos no: las copas empiezan a ~1 m.
 - Se encienden con las farolas (`lampFactor`), una detrás de otra según `STRANDS`.
 - La brisa es un seno en el vertex. Cable, casquillo, bombilla y halo llevan el mismo atributo `sway`; si uno no lo lleva, se separan. Los postes llevan `w = -1`: así reciben GTAO y los cables no.
-- Cartel: cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`MAX_TURN`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
+- Carteles (`POSTS`): uno solo con cinco flechas quedaba demasiado grande y cargado; tres por cartel, poste de 1,66 m. Cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`turn`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
 - Ambos esperan a `postModel` y `tinyAtlas` (llegan tarde). Sus colliders están excluidos del brazo de la cámara orbital en `Camera._orbitFilter`: un poste nuevo hay que añadirlo ahí.
 
 ## Árboles y arbustos pictóricos
