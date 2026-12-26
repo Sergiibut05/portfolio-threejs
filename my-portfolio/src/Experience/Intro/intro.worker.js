@@ -3,12 +3,17 @@
  * compiled while this is on screen, and both block the page's thread for whole
  * seconds; from here the frisbee keeps flying. See Intro.js for the messages.
  */
-import { createIntroScene, REST, COVERED, OPENED } from './introScene.js'
+import { createIntroScene, RETURN, REST, COVERED, OPENED } from './introScene.js'
 
 let scene = null, canvas = null
 let time = 0, last = null
 const told = new Set()
-const tell = (name) => { if (!told.has(name)) { told.add(name); postMessage(name) } }
+/** Once each, with the moment it happened: `since` seconds before now. */
+const tell = (name, since = 0) => {
+    if (told.has(name)) return
+    told.add(name)
+    postMessage({ name, at: performance.timeOrigin + performance.now() - since * 1000 })
+}
 
 const nextFrame = self.requestAnimationFrame
     ? (f) => self.requestAnimationFrame(f)
@@ -20,8 +25,10 @@ function frame(now) {
     last = now
     scene.draw(time)
 
-    tell('drawing')
+    tell('drawing', time)
+    if (time >= RETURN) tell('returning', time - RETURN)
     if (time >= REST) tell('resting')
+    if (time >= scene.throwAt) tell('thrown', time - scene.throwAt)
     if (time >= scene.throwAt + COVERED) tell('covered')
     if (time > scene.throwAt + OPENED) { tell('done'); return }
     nextFrame(frame)

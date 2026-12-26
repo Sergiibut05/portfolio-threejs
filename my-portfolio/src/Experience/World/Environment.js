@@ -607,19 +607,28 @@ export default class Environment {
         // Small stars. Cells per cube-face edge (whole number), the share of
         // cells that hold a star, a size multiplier, brightness and how much
         // they twinkle.
-        this.uStarCells = uniform(30)
-        this.uStarFill = uniform(0.45)
+        this.uStarCells = uniform(34)
+        this.uStarFill = uniform(0.62)
         this.uStarSize = uniform(1.0)
         this.uStarBrightness = uniform(1.0)
         this.uStarTwinkle = uniform(1.0)
         // Big puffy stars. Angular radius in radians (0.032 = 3.7 degrees
         // across, about half the moon as in the reference), brightness of the
         // body and of the halo drawn here.
-        this.uBigStarCells = uniform(4)
-        this.uBigStarFill = uniform(0.65)
+        // 6 cells, because then one row of them sits 4-11 degrees below the
+        // horizon: the strip of sky the follow camera has between its top edge
+        // and the treetops. With 5 they landed on that edge, cut in half.
+        this.uBigStarCells = uniform(6)
+        this.uBigStarFill = uniform(0.6)
         this.uBigStarSize = uniform(0.032)
         this.uBigStarBrightness = uniform(1.0)
         this.uBigStarGlow = uniform(1.0)
+        // How far below the true horizon the field reaches, as the sine of the
+        // angle. The planet's curve drops the island's edge, so from the
+        // follow camera ALL the sky in frame is below the horizon (its top row
+        // looks 2 degrees down): a field that ends at zero is never seen while
+        // walking. Every "near the horizon" fade is measured from here.
+        this.uStarFloor = uniform(0.42)
         // The whole field turns slowly about a tilted pole as the night goes
         // by -- fixed to the sky, not to the screen. Driven by timeOfDay in
         // _applyTimeOfDay; worldUp is the zenith expressed in star space.
@@ -715,12 +724,13 @@ export default class Environment {
                 const starDir = this.uStarMatrix.mul(viewDir)
                 const pole = vec3(STAR_POLE.x, STAR_POLE.y, STAR_POLE.z)
 
-                // Nothing below the horizon (over the sea there is no terrain
-                // to hide them). Fewer/dimmer toward it is per star, inside.
-                const horizon = smoothstep(float(-0.03), float(0.0), viewDir.y)
+                // Nothing below the field's floor (over the sea there is no
+                // terrain to hide them). Fewer/dimmer toward it is per star,
+                // inside.
+                const horizon = smoothstep(float(-0.03), float(0.0), viewDir.y.add(this.uStarFloor))
 
                 const small = smallStars({
-                    dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
+                    dir: starDir, pole, worldUp: this.uStarWorldUp, floorDrop: this.uStarFloor, pxAngle, time,
                     cells: this.uStarCells, fill: this.uStarFill, size: this.uStarSize,
                     brightness: this.uStarBrightness, twinkle: this.uStarTwinkle
                 }).mul(smoothstep(float(0.20), float(0.85), this.skyNightFactor))
@@ -730,7 +740,7 @@ export default class Environment {
                 // their own horizon too, by their centre.
                 const appear = smoothstep(float(0.40), float(0.90), this.skyNightFactor)
                 const big = bigStars({
-                    dir: starDir, pole, worldUp: this.uStarWorldUp, pxAngle, time,
+                    dir: starDir, pole, worldUp: this.uStarWorldUp, floorDrop: this.uStarFloor, pxAngle, time,
                     cells: this.uBigStarCells, fill: this.uBigStarFill, size: this.uBigStarSize,
                     brightness: this.uBigStarBrightness, glowAmount: this.uBigStarGlow, appear
                 }).mul(smoothstep(float(0.40), float(0.55), this.skyNightFactor))
@@ -881,15 +891,14 @@ export default class Environment {
         // And the night sky: the big stars' cores and the moon's centre run
         // over 1.0. Their halos are drawn in the sky shader, so they glow
         // without this; it only asks for the bloom's extra softness while it
-        // is dark and some sky is in frame (the follow camera looks down, so
-        // usually there is none).
+        // is dark and some starry sky is in frame.
         const camForward = new THREE.Vector3()
         addBloomSource((frustum, camera) => {
             if (this.skyNightFactor.value < 0.45) return false
             camera.getWorldDirection(camForward)
             const topRay = Math.asin(THREE.MathUtils.clamp(camForward.y, -1, 1)) +
                 THREE.MathUtils.degToRad(camera.fov ?? 50) * 0.6
-            return topRay > 0.02
+            return topRay > 0.02 - this.uStarFloor.value
         })
 
         addBloomSource((frustum, camera) => {
@@ -1159,7 +1168,10 @@ export default class Environment {
         const dt = Math.min(this.experience.time.delta * 0.001, 0.1)
         this._cloudEase += (target - this._cloudEase) * (1 - Math.exp(-dt / 0.55))
         if (Math.abs(target - this._cloudEase) < 0.002) this._cloudEase = target
-        this.uCloudAmount.value = this._cloudEase
+        // None at night: they would cover the stars. Follows the dusk itself, so
+        // a session that runs into the evening sees them thin out.
+        const day = this._forceClouds ? 1 : 1 - THREE.MathUtils.smoothstep(this.skyNightFactor.value, 0.1, 0.5)
+        this.uCloudAmount.value = this._cloudEase * day
 
         if (this.cycle.enabled && this.cycle.durationSec > 0) {
             const dt = this.experience.time.delta * 0.001
@@ -1289,6 +1301,7 @@ export default class Environment {
         // --- Stars ---
         const stars = f.addFolder('Stars')
         stars.close()
+        stars.add(this.uStarFloor, 'value', 0, 0.6, 0.01).name('Hasta dónde bajan')
         stars.add(this.uStarCells, 'value', 8, 60, 1).name('Pequeñas · densidad (celdas)')
         stars.add(this.uStarFill, 'value', 0, 1, 0.01).name('Pequeñas · ocupación')
         stars.add(this.uStarSize, 'value', 0.3, 2.5, 0.01).name('Pequeñas · tamaño')

@@ -221,7 +221,7 @@ export default class Character {
         // Reused input vector — no per-frame allocation (GC hitches).
         this._dir = new THREE.Vector3()
 
-        // State machine: idle | walking | running | resting | groundSit
+        // State machine: idle | walking | running | resting
         this.state = 'idle'
         // Seconds the character has stood still (drives idle effects like MusicNotes).
         // Reset to 0 the moment the player moves, throws, or a minigame locks movement.
@@ -234,9 +234,6 @@ export default class Character {
         // `_levelMix` how much of it is the head-levelled happy (low camera).
         this.singIdleSpeed = 1.18
         this.singFadeTime = 0.6       // s, calm idle <-> humming
-        // Left alone long enough (he has been humming for half a minute by
-        // then), he sits down on the ground. Any input gets him up.
-        this.groundSitAfter = 40      // s of idle
         this._singMix = 0
         this._levelMix = 0
 
@@ -456,7 +453,6 @@ export default class Character {
         this.activeAction = this.actions.idle ?? this.actions.happy ?? Object.values(this.actions)[0]
         if (this.activeAction) this.activeAction.setEffectiveWeight(1)
 
-        this._loadGroundSit()
 
         this.mixer.addEventListener('finished', (e) => {
             // Guarded on the state as well as the clip. Belt and braces with
@@ -468,29 +464,8 @@ export default class Character {
         })
     }
 
-    /**
-     * The ground sit (static/models/human/sit-ground.json). Baked offline from
-     * Mesh2Motion's "Sit Ground Idle" (Quaternius, CC0), retargeted to this rig
-     * with the hands IK'd onto the thighs: his arms are too short to prop him
-     * on the ground the way the original does. Hips.position is already in the
-     * GLB clips' frame. Fetched after load: it is a nice-to-have, 5 KB gzip.
-     */
-    _loadGroundSit() {
-        fetch('/models/human/sit-ground.json')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((json) => {
-                if (!json || !this.mixer) return
-                const clip = THREE.AnimationClip.parse(json)
-                clip.uuid = THREE.MathUtils.generateUUID()   // parse() copies json.uuid, which it has none of
-                const action = this.mixer.clipAction(clip)
-                action.setLoop(THREE.LoopRepeat)
-                this.actions.groundSit = action
-            })
-            .catch(() => {})
-    }
-
     _transitionTo(newState) {
-        const map = { idle: this.actions?.idle ? 'idle' : 'happy', walking: 'walk', running: 'running', resting: 'rest', groundSit: 'groundSit' }
+        const map = { idle: this.actions?.idle ? 'idle' : 'happy', walking: 'walk', running: 'running', resting: 'rest' }
         const newAction = this.actions?.[map[newState]]
         if (!newAction) return
         if (newAction === this.activeAction) { this.state = newState; return }
@@ -501,10 +476,7 @@ export default class Character {
         const from = this.state
         const gaitSwap = (from === 'walking' && newState === 'running')
             || (from === 'running' && newState === 'walking')
-        // Sitting down is slow on purpose: the crossfade IS the sitting down.
-        const fade = newState === 'groundSit' ? 1.2
-            : from === 'groundSit' ? 0.35
-            : newState === 'resting' ? 0.4
+        const fade = newState === 'resting' ? 0.4
             : gaitSwap ? 0.3
             : newState === 'idle' ? 0.22 : 0.2
         // play() because 'rest' is no longer running from boot -- see
@@ -1147,8 +1119,8 @@ export default class Character {
             want = 'stopped'
         }
 
-        if (this.state === 'resting' || this.state === 'groundSit') {
-            // Moving interrupts the rest (or gets him up); nothing else does.
+        if (this.state === 'resting') {
+            // Moving interrupts the rest; nothing else does.
             if (hasInput && want !== 'stopped') this._transitionTo(want)
             return
         }
@@ -1156,8 +1128,6 @@ export default class Character {
         if (want === 'stopped') {
             if (this.runDuration >= this.restAfterRunThreshold) {
                 this._transitionTo('resting')
-            } else if (this.state === 'idle' && this.idleTime >= this.groundSitAfter && this.actions.groundSit) {
-                this._transitionTo('groundSit')
             } else if (this.state !== 'idle') {
                 this._transitionTo('idle')
             }
@@ -1284,7 +1254,7 @@ export default class Character {
              * do this, and it costs a string comparison on a frame that has
              * already decided to do almost nothing.
              */
-            if (this.state === 'walking' || this.state === 'running' || this.state === 'groundSit') {
+            if (this.state === 'walking' || this.state === 'running') {
                 this._transitionTo('idle')
             }
             // And no momentum survives the lock: unlocked after a sit or a

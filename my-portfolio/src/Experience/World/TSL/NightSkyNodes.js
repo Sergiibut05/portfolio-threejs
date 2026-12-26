@@ -138,7 +138,7 @@ export function tangentCoords(dir, center, pole) {
  * @returns {Node} vec3 linear colour to ADD to the sky (already masked by
  *          presence, but not by night factor or horizon fade)
  */
-export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, size, brightness, twinkle }) {
+export function smallStars({ dir, pole, worldUp, floorDrop, pxAngle, time, cells, fill, size, brightness, twinkle }) {
     const { cell, face, toDir } = cubeCell(dir, cells)
     const h1 = hash44(vec4(cell, face, 17.0))
     const h2 = hash44(vec4(cell, face, 59.0))
@@ -147,9 +147,10 @@ export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, siz
     // cell of margin for the star and its glow; with much less jitter than
     // this the grid starts to show through as a lattice.
     const center = toDir(cell.add(0.5).add(h1.yz.sub(0.5).mul(0.6)))
-    // Fewer, smaller and dimmer toward the horizon, all by the star's WORLD
-    // elevation (its centre), so a star is never cut through by the fade.
-    const elevation = dot(center, worldUp)
+    // Fewer, smaller and dimmer toward the field's floor, all by the star's
+    // WORLD elevation over it (its centre), so a star is never cut through by
+    // the fade.
+    const elevation = dot(center, worldUp).add(floorDrop)
     const thinning = mix(float(0.35), float(1.0),
         smoothstep(float(0.0), float(0.45), elevation))
     const present = step(h1.x, fill.mul(thinning))
@@ -211,21 +212,21 @@ export function smallStars({ dir, pole, worldUp, pxAngle, time, cells, fill, siz
  *
  * @returns {Node} vec3 linear colour to ADD to the sky
  */
-export function bigStars({ dir, pole, worldUp, pxAngle, time, cells, fill, size, brightness, glowAmount, appear }) {
+export function bigStars({ dir, pole, worldUp, floorDrop, pxAngle, time, cells, fill, size, brightness, glowAmount, appear }) {
     const { cell, face, toDir } = cubeCell(dir, cells)
     const h1 = hash44(vec4(cell, face, 101.0))
     const h2 = hash44(vec4(cell, face, 7.0))
 
     const center = toDir(cell.add(0.5).add(h1.yz.sub(0.5).mul(0.4)))
-    // Only up in the sky, above about 10 degrees, judged by the CENTRE's
-    // world elevation (the field turns) so none is ever cut by the horizon.
+    // Only from about 10 degrees over the field's floor, judged by the CENTRE's
+    // world elevation (the field turns) so none is ever cut by it.
     //
     // They come and go by SIZE, never by fading. A big star at half strength
     // is dim orange added over bright blue, and that reads as a pink-lavender
     // ghost -- which is what every one crossing the horizon band, and every
     // one coming out at dusk, looked like. Shrunk instead, it is always a
     // proper little yellow star, just smaller: it sets, and it pops out.
-    const elevation = dot(center, worldUp)
+    const elevation = dot(center, worldUp).add(floorDrop)
     const scale = smoothstep(float(0.12), float(0.24), elevation).mul(appear)
     const present = step(h1.x, fill).mul(step(0.02, scale))
 

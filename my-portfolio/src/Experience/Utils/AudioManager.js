@@ -625,6 +625,8 @@ export default class AudioManager extends EventEmitter {
     }
 
     toggleSfxMute() { this.setSfxMuted(!this.sfxMuted) }
+    /** The gain SFX play at right now, for a caller with its own nodes. */
+    getSfxGain() { return this._sfxGain() }
     getSfxVolume() { return this.sfxVolume }
     isSfxMuted() { return this.sfxMuted }
 

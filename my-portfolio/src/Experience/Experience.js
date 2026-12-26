@@ -362,7 +362,7 @@ export default class Experience {
             }, { once: true })
         }
         // Loads its worker now, so that it can start the moment it is asked to.
-        this.intro = Intro.create(this.bootScreen)
+        this.intro = Intro.create(this.bootScreen, this.audio)
         // Someone may already be reading the overview — let its Explore CTAs go live.
         this.overview?.setWorldReady(true)
     }
@@ -388,6 +388,7 @@ export default class Experience {
         // Skipped from the Quick Overview, where the hills are not on screen.
         // It closes onto the intro's paper, or onto black where there is none.
         const intro = this.intro
+        intro?.sound.unlock()
         this.cloudTransition?.classList.toggle('to-paper', !!intro)
         this.bootScreen?.classList.toggle('is-paper', !!intro)
         await this.coverScene?.leave({ skip: this.overview?.isOpen === true })

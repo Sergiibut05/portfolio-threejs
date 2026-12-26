@@ -56,6 +56,11 @@ const SOURCES = [
     // of its own beside the short close tick.
     { in: 'menu/close.wav', outDir: 'sounds/menu', name: 'close', ...IMPACT },
 
+    // The entry animation. Synthesised: tools/synth-intro-sfx.py writes the wavs.
+    { in: 'intro/fly.wav', outDir: 'sounds/intro', name: 'fly', ...STINGER },
+    { in: 'intro/catch.wav', outDir: 'sounds/intro', name: 'catch', ...STINGER },
+    { in: 'intro/throw.wav', outDir: 'sounds/intro', name: 'throw', ...STINGER },
+
     { in: 'freesby/throw.wav', outDir: 'sounds/freesby', name: 'throw', ...IMPACT },
     { in: 'beach/ball-sound.wav', outDir: 'sounds/beach', name: 'ball-sound', ...IMPACT },
 

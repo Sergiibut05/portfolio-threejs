@@ -31,6 +31,8 @@ const bezier = (a, b, c, d, k) => [0, 1].map((i) => (1 - k) ** 3 * a[i] + 3 * (1
 /** Seconds. Everything after the catch hangs off release(). */
 const FLY_FROM = 0.3, FLY_TO = 1.72, PEEK = 2.0, CATCH = 2.72
 const NEVER = 1e6
+/** When the disc appears again, on its way to him. */
+export const RETURN = CATCH - 0.5
 /** From here on he is just holding it, and the throw can come at any time. */
 export const REST = CATCH + 0.55
 const WINDUP = 0.22
@@ -147,7 +149,7 @@ export function createIntroScene(ctx, images) {
         return bezier(b, [b[0] + cos(b[2]) * 220, b[1] + sin(b[2]) * 220],
             over ? [-520, -760] : [-halfW, -330], over ? [-300, -halfH - 170] : [-halfW - 260, -480], clamp((t - FLY_TO) / .34))
     }
-    const inbound = (t) => bezier([halfW + 200, -520], [860, -560], [460, -430], MOUTH, clamp((t - CATCH + .5) / .5))
+    const inbound = (t) => bezier([halfW + 200, -520], [860, -560], [460, -430], MOUTH, clamp((t - RETURN) / (CATCH - RETURN)))
 
     // ── Drawing ──────────────────────────────────────────────────────────
 
@@ -465,8 +467,8 @@ export function createIntroScene(ctx, images) {
                 disc(p[0], p[1], sin(a) * .62 * (cos(a) < 0 ? -1 : 1) * abs(cos(a)) ** .5, 1, .36 + .3 * abs(sin(a)))
             } else drawNameAndDog(t)
             g.translate(0, NAME_Y); g.scale(NAME_SCALE, NAME_SCALE); g.translate(0, -NAME_Y)
-            if (t > CATCH - .5 && t < CATCH) {
-                const k = clamp((t - CATCH + .5) / .5), p = inbound(t)
+            if (t > RETURN && t < CATCH) {
+                const k = clamp((t - RETURN) / (CATCH - RETURN)), p = inbound(t)
                 ribbon(inbound, t, .16, 30, RED)
                 disc(p[0], p[1], lerp(.25, .14, k), lerp(1.25, 1.08, k), .34)
             }

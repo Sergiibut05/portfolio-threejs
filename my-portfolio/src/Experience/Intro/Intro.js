@@ -1,12 +1,18 @@
+import IntroSound from './IntroSound.js'
+
 /**
  * The page's side of the intro: owns the canvas and the worker that draws on
  * it (intro.worker.js), and turns the worker's messages into promises.
  *
  *   ready     loaded, can start
  *   drawing   the first frame is on its way to the screen
+ *   returning the disc is on its way back to the dog
  *   resting   the dog has the disc; nothing big moves until throwDisc()
+ *   thrown    it has left his mouth
  *   covered   the disc fills the screen: the world may start drawing again
  *   done      the last ring is out and the canvas is empty
+ *
+ * Each says when it happened, which is what the sound (IntroSound.js) goes by.
  *
  * Every wait has a limit and gives up quietly: whatever goes wrong here, the
  * worst case is entering the island without the show.
@@ -20,18 +26,18 @@ export default class Intro {
     }
 
     /** null where it cannot run; the boot screen covers the load there. */
-    static create(host) {
+    static create(host, audio) {
         if (!host || !Intro.supported()) return null
         try {
-            return new Intro(host)
+            return new Intro(host, audio)
         } catch (err) {
             console.warn('intro:', err)
             return null
         }
     }
 
-    constructor(host) {
-        this.host = host
+    constructor(host, audio) {
+        this.sound = new IntroSound(audio)
         this.failed = false
         this._seen = new Set()
         this._waiting = new Map()
@@ -39,7 +45,7 @@ export default class Intro {
         this.canvas = document.createElement('canvas')
         this.canvas.className = 'intro-canvas'
         this.worker = new Worker(new URL('./intro.worker.js', import.meta.url), { type: 'module' })
-        this.worker.onmessage = ({ data }) => data === 'failed' ? this._fail() : this._saw(data)
+        this.worker.onmessage = ({ data }) => data.name === 'failed' ? this._fail() : this._saw(data)
         this.worker.onerror = () => this._fail()
 
         const offscreen = this.canvas.transferControlToOffscreen()
@@ -57,14 +63,18 @@ export default class Intro {
         return { width: Math.max(1, Math.round(w * ratio)), height: Math.max(1, Math.round(h * ratio)) }
     }
 
-    _saw(name) {
+    _saw({ name, at }) {
         this._seen.add(name)
+        if (name === 'drawing') this.sound.takeOff(at)
+        else if (name === 'returning') this.sound.comingBack(at)
+        else if (name === 'thrown') this.sound.thrown(at)
         this._waiting.get(name)?.forEach((resolve) => resolve(true))
         this._waiting.delete(name)
     }
 
     _fail() {
         this.failed = true
+        this.sound.cancel()
         for (const list of this._waiting.values()) list.forEach((resolve) => resolve(false))
         this._waiting.clear()
     }

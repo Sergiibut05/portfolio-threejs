@@ -77,6 +77,11 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - `curveK` y `curveOrigin` van en `renderGroup`. En el grupo por objeto, three (`NodeMaterialObserver`) no vuelve a subir los uniforms de un objeto quieto cuyo material no tiene nodos propios (un `MeshBasicMaterial` liso): la cueva negra del río se quedaba con la curva del primer fotograma en que se dibujó (hundida bajo su arco, o flotando como un bloque negro sobre los árboles).
 - Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.
 
+## Cielo nocturno
+
+- La cámara normal nunca mira por encima del horizonte (el borde superior de la pantalla queda a −2,2°): el cielo que se ve andando es la parte de la cúpula por DEBAJO de y = 0, que asoma por la curvatura. Por eso el campo de estrellas baja hasta `uStarFloor` (0,42, seno del ángulo; `#debug` «Hasta dónde bajan») y todos los desvanecidos se miden desde ahí. Con `uBigStarCells` = 6 una fila de estrellas grandes cae a 4–11° bajo el horizonte, entre el borde de la pantalla y las copas.
+- Nubes solo de día: se multiplican por `1 − smoothstep(0,1, 0,5, skyNightFactor)`.
+
 ## Árboles y arbustos pictóricos
 
 `World/PictorialTrees.js` + `World/scene/TreeShapes.js`, a partir de `arbol_pictorico.blend` (copa = volumen, hojas = pinceladas en su capa exterior, color = rampa según luz, profundidad y altura).
@@ -103,11 +108,12 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 Al pulsar «Explorar», la portada se cierra sobre papel crema; el frisbee rodea el nombre dejando una liana, el perro de la portada lo atrapa y lo lanza a cámara, y el último anillo del disco es un agujero al mundo real. Tapa la carga: se construye la isla mientras vuela.
 
-- Se dibuja en un **worker** (`intro.worker.js`, OffscreenCanvas 2D): `world.build()` y la compilación de shaders bloquean el hilo principal segundos enteros, y aquí sigue a 60 fps. `Intro.js` es el lado de la página (mensajes `ready`, `drawing`, `resting`, `covered`, `done`, todos con límite de tiempo).
+- Se dibuja en un **worker** (`intro.worker.js`, OffscreenCanvas 2D): `world.build()` y la compilación de shaders bloquean el hilo principal segundos enteros, y aquí sigue a 60 fps. `Intro.js` es el lado de la página (mensajes `ready`, `drawing`, `returning`, `resting`, `thrown`, `covered`, `done`, cada uno con el instante en que pasó; las esperas tienen límite de tiempo).
 - `introScene.js`: `draw(t)` es función del tiempo, sin estado. El perro **espera con el disco en la boca** hasta `release(t)`, así que cubre una carga de cualquier duración (parpadea, respira y las letras dan saltitos).
 - `startExperience()` calienta los shaders solo a partir de `resting`: un tirón de GPU en pleno vuelo se vería. Desde el lanzamiento hasta `covered` la isla no se dibuja, para dejarle la GPU al disco.
 - Tamaño: `unit` en `resize` (74 % del alto; en vertical, 95 % del ancho con una liana más redonda).
 - Las letras son contornos de Fredoka (`letters.js`), no una fuente. Si cambia el nombre hay que volver a sacarlos.
+- Sonido (`IntroSound.js`): silbido, clac y lanzamiento, sintetizados por `tools/synth-intro-sfx.py` (WAV en `audio-source/sfx/intro`, luego `transcode-sfx.mjs`). El clac se programa en el reloj de audio al despegar el disco, porque en ese momento `world.build()` tiene bloqueado el hilo principal; `returning` lo recoloca si el worker va tarde. Los tiempos del script son los de `introScene.js`: si cambian allí, cambiarlos y regenerar. Respeta el volumen y el silencio de los efectos.
 - Sin OffscreenCanvas, con `prefers-reduced-motion` o si algo falla: pantalla con la hoja latiendo e iris negro, como antes (`_openWithIris`).
 
 ## Suelo: tierra y arena
@@ -132,7 +138,6 @@ Rig Mixamo (`human-walk-meshopt.glb`): solo los huesos `mixamorig*` tienen pesos
 
 - **Idle** = `happy` derivado al cargar (`World/CharacterClips.js`): movimiento ×0,5 alrededor de su pose media y cabeza nivelada a −2°. `happy` mira ~20° hacia arriba: desde una cámara baja parece mirar al cielo.
 - **Tarareo** (`musicNotes.isSinging`): el idle cede a `happy` original + `happy` con la cabeza nivelada, mezclados por la elevación de la cámara sobre la cabeza (≥25° original, ≤5° nivelada). Son capas de la acción idle (`_idleLayers`, `_crossFade`): entran y salen con ella y sus `.weight` suman 1.
-- **Sentado en el suelo** tras `groundSitAfter` s quieto: `static/models/human/sit-ground.json` (`AnimationClip.toJSON`, 15 fps, 5 KB gzip), horneado de "Sit Ground Idle" de Mesh2Motion (Quaternius, CC0): retarget por rotaciones de mundo, espalda enderezada (curvatura media de Spine/Spine1/Spine2 un 70 % hacia el bind: encorvada parecía gordo), recostado 32° más que el original repartido entre los tres huesos (40/30/30), IK de brazos rectos hacia el suelo detrás de la cadera (no llegan del todo: brazos cortos), manos planas, cabeza a +12°, movimiento ×1,6. Herramienta: `sitlab.js` del laboratorio de animación (no está en el repo). Las manos sobre los muslos se probaron y quedaban como puños pegados a la cadera.
 - Un clip derivado o importado debe conservar `mixamorigHips.position` **en el marco de los clips** (y ≈ 0,3 de pie): el bind pose del skin vive en otra escala (mide 2,0 de alto frente a 1,13) y `skeleton.pose()` no devuelve la pose de reposo de los clips. Una pista que falta hace que el mixer mezcle hacia el estado del nodo: salto en cada crossfade.
 
 ## Perro
