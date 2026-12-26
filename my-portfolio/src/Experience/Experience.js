@@ -22,6 +22,7 @@ import FrameSpy from './Utils/FrameSpy.js'
 import LoadSpy from './Utils/LoadSpy.js'
 import CoverScene from './CoverScene.js'
 import Intro from './Intro/Intro.js'
+import { IS_WEBKIT } from './Utils/DeviceCaps.js'
 import { installCurvedWorld, setCurvedScene, updateCurveOrigin, curvedWorldDebug, curvedWorldSettings } from './World/scene/CurvedWorld.js'
 
 let instance = null
@@ -297,8 +298,24 @@ export default class Experience {
         const camera = this.camera.instance
         const yaw0 = camera.rotation.y
         const FRAMES = 4
+        // Hand the frame back so the driver can chew on what was just
+        // submitted instead of queueing four submissions at once.
+        //
+        // Raced against a timer, because requestAnimationFrame stops
+        // firing in a backgrounded tab -- and the one thing worse than
+        // a stall behind a black screen is being stuck behind it
+        // because someone checked a message mid-transition. Measured
+        // at 14.9 s that way, against 1.4 s in the foreground.
+        const breathe = () => new Promise((r) => {
+            let done = false
+            const go = () => { if (!done) { done = true; r() } }
+            requestAnimationFrame(go)
+            setTimeout(go, 150)
+        })
 
         try {
+            if (IS_WEBKIT) await this._warmUpInPieces(saved.map(([o]) => o), breathe)
+
             for (let i = 0; i < FRAMES; i++) {
                 // Spin between frames: the sun's shadow camera and the frustum
                 // both follow where we look, so four quarters cover far more of
@@ -314,20 +331,7 @@ export default class Experience {
                 }
                 spy?.mark(`  iris f${i + 1}: ${Math.round(performance.now() - t)} ms`)
 
-                // Hand the frame back so the driver can chew on what was just
-                // submitted instead of queueing four submissions at once.
-                //
-                // Raced against a timer, because requestAnimationFrame stops
-                // firing in a backgrounded tab -- and the one thing worse than
-                // a stall behind a black screen is being stuck behind it
-                // because someone checked a message mid-transition. Measured
-                // at 14.9 s that way, against 1.4 s in the foreground.
-                await new Promise((r) => {
-                    let done = false
-                    const go = () => { if (!done) { done = true; r() } }
-                    requestAnimationFrame(go)
-                    setTimeout(go, 150)
-                })
+                await breathe()
             }
         } finally {
             if (outlined) this.renderer.removeOutlinedObject(outlined)
@@ -340,6 +344,40 @@ export default class Experience {
         }
 
         spy?.mark(`calentamiento tras el iris: ${Math.round(performance.now() - t0)} ms`)
+    }
+
+    /**
+     * The first of those frames, a few materials at a time. In one go it holds
+     * this thread for seconds, and on WebKit the intro is drawn by it too: the
+     * dog would freeze (see DeviceCaps: IS_WEBKIT).
+     *
+     * Hidden by LAYER, which only affects the object itself: `visible` would
+     * take its children along.
+     */
+    async _warmUpInPieces(objects, breathe) {
+        const byMaterial = new Map()
+        for (const o of objects) {
+            if (!o.material) continue
+            const key = Array.isArray(o.material) ? o.material[0] : o.material
+            if (!byMaterial.has(key)) byMaterial.set(key, [])
+            byMaterial.get(key).push([o, o.layers.mask])
+            o.layers.mask = 0
+        }
+        const groups = [...byMaterial.values()]
+        const show = (group) => { for (const [o, mask] of group) o.layers.mask = mask }
+        try {
+            // Each piece is also a whole frame drawn, so not too many.
+            const size = Math.ceil(groups.length / 12)
+            while (groups.length) {
+                groups.splice(0, size).forEach(show)
+                this.renderer.update()
+                await breathe()
+            }
+        } catch (err) {
+            console.warn('warmUpInPieces:', err)
+        } finally {
+            groups.forEach(show)
+        }
     }
 
     showEnterButton() {
@@ -403,7 +441,8 @@ export default class Experience {
         await this._nextPaint()
 
         // The frisbee takes off now and plays over everything below, on its own
-        // thread. If it cannot, the mark beats on the same screen instead.
+        // thread where it can. If it cannot play at all, the mark beats on the
+        // same screen instead.
         this.bootScreen?.classList.add('is-playing')
         const playing = intro ? await intro.start() : false
         this.bootScreen?.classList.toggle('is-playing', playing)
@@ -433,6 +472,11 @@ export default class Experience {
         // chosen is where they land, and this is the one screen in the whole
         // run whose only moving part is animated by the compositor and does
         // not care that this thread has stopped.
+        //
+        // Where the intro is drawn by this same thread, the flight goes first
+        // and the work starts with the dog already waiting: a stall in mid-air
+        // is a frozen disc.
+        if (playing && intro.onPage) await intro.until('resting', 8000)
         await this.world.build()
         this.loadSpy?.mark('mundo construido (tras el boton)')
 

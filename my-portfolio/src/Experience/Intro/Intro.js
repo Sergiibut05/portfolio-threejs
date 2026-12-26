@@ -1,8 +1,14 @@
 import IntroSound from './IntroSound.js'
+import { IS_WEBKIT } from '../Utils/DeviceCaps.js'
 
 /**
- * The page's side of the intro: owns the canvas and the worker that draws on
- * it (intro.worker.js), and turns the worker's messages into promises.
+ * The page's side of the intro: owns the canvas and whoever draws on it, and
+ * turns the messages it sends (introPlayer.js) into promises.
+ *
+ * That is a worker (intro.worker.js), except on WebKit: there a worker's canvas
+ * fills the memory while the page is busy, and an iPhone closes the tab (see
+ * DeviceCaps: IS_WEBKIT). It draws on this thread instead, `onPage` is true,
+ * and whoever loads the island must do it in pieces and not during the flight.
  *
  *   ready     loaded, can start
  *   drawing   the first frame is on its way to the screen
@@ -44,16 +50,38 @@ export default class Intro {
 
         this.canvas = document.createElement('canvas')
         this.canvas.className = 'intro-canvas'
-        this.worker = new Worker(new URL('./intro.worker.js', import.meta.url), { type: 'module' })
-        this.worker.onmessage = ({ data }) => data.name === 'failed' ? this._fail() : this._saw(data)
-        this.worker.onerror = () => this._fail()
-
-        const offscreen = this.canvas.transferControlToOffscreen()
-        this.worker.postMessage({ type: 'init', canvas: offscreen, ...this._size() }, [offscreen])
+        this.onPage = IS_WEBKIT
+        if (this.onPage) this._playHere()
+        else this._playOnWorker()
         host.appendChild(this.canvas)
 
-        this._onResize = () => this.worker?.postMessage({ type: 'resize', ...this._size() })
+        this._onResize = () => this._tell({ type: 'resize', ...this._size() })
         window.addEventListener('resize', this._onResize, { passive: true })
+    }
+
+    _playOnWorker() {
+        this.worker = new Worker(new URL('./intro.worker.js', import.meta.url), { type: 'module' })
+        this.worker.onmessage = ({ data }) => this._heard(data)
+        this.worker.onerror = () => this._fail()
+        this._tell = (message, transfer) => this.worker?.postMessage(message, transfer)
+
+        const canvas = this.canvas.transferControlToOffscreen()
+        this._tell({ type: 'init', canvas, ...this._size() }, [canvas])
+    }
+
+    _playHere() {
+        this._tell = () => {}
+        import('./introPlayer.js').then(({ createIntroPlayer }) => {
+            if (this.failed) return
+            const player = createIntroPlayer((message) => this._heard(message))
+            this._tell = (message) => player[message.type]?.(message)
+            this._tell({ type: 'init', canvas: this.canvas, ...this._size() })
+        }).catch(() => this._fail())
+    }
+
+    _heard(message) {
+        if (message.name === 'failed') this._fail()
+        else this._saw(message)
     }
 
     /** Flat shapes: past 2560 px across, more of them cannot be seen. */
@@ -93,16 +121,17 @@ export default class Intro {
     /** Resolves once it is really on screen; false if it is not going to be. */
     async start() {
         if (!await this.until('ready', 1500)) return false
-        this.worker.postMessage({ type: 'start' })
+        this._tell({ type: 'start' })
         return this.until('drawing', 1500)
     }
 
     throwDisc() {
-        this.worker?.postMessage({ type: 'release' })
+        this._tell({ type: 'release' })
     }
 
     destroy() {
         window.removeEventListener('resize', this._onResize)
+        this._tell({ type: 'stop' })
         this.worker?.terminate()
         this.worker = null
         this.canvas.remove()

@@ -18,3 +18,17 @@
 export const IS_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
 
 export const REAL_SHADOWS_SUPPORTED = !IS_ANDROID
+
+/**
+ * WebKit: Safari, and every browser on an iPhone whatever its name.
+ *
+ * It hands each frame a worker draws on an OffscreenCanvas to the page as a
+ * full COPY, in a task queued for the main thread. While that thread is busy
+ * nobody takes them: measured on WebKit, 6 s of a blocked page went from
+ * 230 MB to 4.1 GB, and an iPhone closes the tab long before that. So here the
+ * intro is drawn by the page itself (Intro.js), and the island is loaded in
+ * pieces (World.build, Experience._warmUpInPieces) to let it.
+ */
+export const IS_WEBKIT = typeof navigator !== 'undefined'
+    && /AppleWebKit/i.test(navigator.userAgent)
+    && !/Chrome|Chromium|Android/i.test(navigator.userAgent)

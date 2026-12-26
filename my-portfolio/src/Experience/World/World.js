@@ -38,6 +38,7 @@ import BeachMinigame from './BeachMinigame.js'
 import BeachSession from './BeachSession.js'
 import FrisbeeMinigame from './FrisbeeMinigame.js'
 import FrisbeeSession from './FrisbeeSession.js'
+import { yieldIdle } from '../Utils/Scheduler.js'
 
 // Radius of the blob under each tree, in world units. The character's is
 // 0.55 and this is deliberately a step above it: same shadow, same soft
@@ -91,7 +92,12 @@ export default class World {
 
     /**
      * Build the island. Called once, from Experience.startExperience(), with
-     * the black boot screen already up.
+     * the boot screen already up.
+     *
+     * It lets go of the thread between pieces: on WebKit the intro is
+     * drawn by this same thread (see DeviceCaps: IS_WEBKIT). Not before the
+     * character exists, though: he has to be listening when the patio's
+     * colliders are ready.
      */
     async build() {
         if (this.built) return
@@ -149,6 +155,7 @@ export default class World {
         this.footDust = new FootDust()
 
         this.experience.loadSpy?.mark('    mundo: personaje + notas + huellas')
+        await yieldIdle()
         // Grass — placed on grass regions from the ground mesh vertex colors
         this.setupGrass()
 
@@ -177,17 +184,20 @@ export default class World {
         this._onSourceLoaded(['parkThingsModel'], _placeFire)
 
         this.experience.loadSpy?.mark('    mundo: flores + luciernagas + fuego')
+        await yieldIdle()
         // Trees and bushes -- pictorial, built in code where the references
         // put the old trees (see PictorialTrees.js)
         this.setupTrees()
 
         this.experience.loadSpy?.mark('    mundo: arboles + arbustos')
+        await yieldIdle()
 
         // Blob shadows. Always built now -- what is INSIDE depends on the
         // tier. See setupFakeShadows().
         this.setupFakeShadows()
 
         this.experience.loadSpy?.mark('    mundo: arbustos + sombras')
+        await yieldIdle()
         // Initialize raycaster for mouse interactions -- and then two dozen
         // more constructors, which is why the next mark is worth having
         this.raycaster = new Raycaster()
