@@ -61,7 +61,7 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - **Todo lo demás iluminado** (suelo, bordes, follaje, flores, personaje, perro, marcador…): `applyDefaultLighting(material)` o `toDefaultLitMaterial(old)` de `World/scene/DefaultLighting.js`. Reproduce el Lambert de three término a término (validado con capturas a semilla fija: igual dentro del ruido).
 - **Césped** (suelo con máscara, bordes y matas de Grass.js): `applyDefaultLighting(material, { lawn })` añade `lawnLighting` (brillo hacia el sol, luz rasante, sombra fría). Todas las superficies de césped deben pasar el mismo valor o las matas dejan de fundirse con el suelo. La paleta se hornea una vez (`Floor._bakeGrassPalette`) y la leen suelo, bordes y matas.
 - **Un material iluminado nuevo DEBE pasar por uno de los dos.** Un Lambert/Standard sin ellos solo recibiría el sol y saldría oscuro.
-- Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez).
+- Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez, y ya están las 4: hoguera, lámpara del interior y dos de las guirnaldas).
 
 ## Curvatura de planeta (Petit Planet)
 
@@ -81,6 +81,14 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 - La cámara normal nunca mira por encima del horizonte (el borde superior de la pantalla queda a −2,2°): el cielo que se ve andando es la parte de la cúpula por DEBAJO de y = 0, que asoma por la curvatura. Por eso el campo de estrellas baja hasta `uStarFloor` (0,42, seno del ángulo; `#debug` «Hasta dónde bajan») y todos los desvanecidos se miden desde ahí. Con `uBigStarCells` = 6 una fila de estrellas grandes cae a 4–11° bajo el horizonte, entre el borde de la pantalla y las copas.
 - Nubes solo de día: se multiplican por `1 − smoothstep(0,1, 0,5, skyNightFactor)`.
+
+## Guirnaldas de la hoguera
+
+`World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas, todo generado por código en 3 draws (madera y cable, bombillas, halos).
+
+- Alturas y sitios medidos: atadas a 2,55–2,6 m y colgando hasta ~2,15 m quedan dentro del plano de la cámara normal (a 3 m se salen por arriba). Ninguna tira al sur: cruzaría la cara del personaje. A troncos no: las copas empiezan a ~1 m y el cable pasaría entre las hojas.
+- Se encienden con las farolas (`lampFactor`), una detrás de otra según `STRANDS`.
+- La brisa es un seno en el vertex. Cable, casquillo, bombilla y halo llevan el mismo atributo `sway`; si uno no lo lleva, se separan.
 
 ## Árboles y arbustos pictóricos
 
