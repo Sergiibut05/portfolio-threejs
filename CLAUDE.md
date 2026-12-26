@@ -97,17 +97,18 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 ## Suelo: tierra y arena
 
-`dirtPalette` en `TSL/FloorShader.js` (uniforms en `createDefaultFloorUniforms`, carpeta `#debug` «Suelo · tierra y arena»). Referencia: Petit Planet; la tierra se calibró por color en pantalla a mediodía (216, 182, 99).
+Mismo lenguaje que el césped: **tres tonos planos con borde limpio**, sin grano ni degradados. La primera versión (manchas difusas, grano y ondas suaves, copiada de una captura) se descartó: parecía una foto al lado de la hierba.
 
-- Tierra ocre: manchas suaves de ~2 m, grano fino y piedrecitas; sin celdas ni grietas (el voronoi antiguo se quitó: 2 pasadas por píxel; ahora son 5 lecturas de textura).
-- Arena del lago: ondas largas cuya fase es `z + altura`, así siguen la orilla y rodean las dunas. Con `uRippleStrength`/`uRippleWarp` altos parecen vetas de madera, sobre todo al atardecer. Franja mojada por altura (`uWetTop`; el agua está a y ≈ −0,47).
-- La altura sale de `positionGeometry` (sin curva). El ruido no tiene mipmaps y dentro de la rama hierba/tierra no hay derivadas: grano y piedrecitas se apagan a mano con la distancia.
-- Borde hierba/tierra: `grassMaskAt` recorta la máscara borrosa con dos tamaños de ruido y un umbral estrecho (0,46–0,53). La usan el color y el `lawn` del suelo; las copias de CPU usan el umbral sin ruido. Con mucho ruido (`uGrassEdgeRag` ≥ 0,16) salen islotes de hierba sueltos.
+- `groundField` (en `TSL/FloorShader.js`) dibuja el suelo como UN campo suave (bajo = tono oscuro, medio = base, alto = claro) y se hornea en el **alfa** de la paleta del césped (`Floor._bakeGrassPalette`): sin memoria extra y sin lecturas extra, el suelo ya leía ese texel. `dirtPalette` lo corta en tonos (`uGroundStop1/2`), con el ancho del corte según `fwidth`: nítido de cerca y sin dientes de lejos, aunque el texel mida ~6 cm.
+- Tierra: manchas redondeadas. Arena: ondas de dibujo (trazo oscuro con uno claro al lado, `-f·e^(-f²)`), que empiezan y acaban afiladas y siguen `z + altura` (la orilla y el pie de las dunas). Franja mojada por altura (`uWetTop`; el agua está a y ≈ −0,47). Piedrecitas planas, 1 lectura.
+- Uniforms en `createDefaultFloorUniforms`, `#debug` «Suelo · tierra y arena». Los que cambian el dibujo vuelven a hornear.
+- La altura sale de `positionGeometry` (sin curva). Dentro de la rama hierba/tierra no hay derivadas: `fwidth` se calcula antes.
+- Borde hierba/tierra: `grassMaskAt` recorta la máscara borrosa con ruido y un umbral estrecho (0,475–0,52). La usan el color y el `lawn` del suelo; las copias de CPU usan el umbral sin ruido. Con más ruido (`uGrassEdgeRag` ≥ 0,1) salen lunares de tierra dentro de la hierba.
 
 ## Paredes y bordes de hierba
 
 - **Paredes** (`scene/CliffWalls.js` + `TSL/CliffShader.js`, `#debug` «Paredes (estratos)»): estratos pintados en un solo draw y 7 lecturas de textura sin mipmaps. Las repisas del modelo suben y bajan medio metro, así que ninguna altura fija sirve: al cargar se hornea por vértice `aStrata` (metros sobre la repisa baja, sobre la alta y bajo el borde superior, ~45 ms). Si cambia `walls.glb`, comprobar que `bakeStrata` sigue encontrando las repisas. La normal de las repisas se aplana: si no, cogen el sol como una cinta blanca dura.
-- **Bordes** (`scene/GrassBorders.js` + `scene/BorderTufts.js`, `#debug` «Bordes · matas»): abanicos de hojas repartidos una vez en CPU sobre la tira (~9000 en Alta, ~4500 en Baja, `borderTuftSpacing`), un draw por trozo de 14 m, solo cerca: encogen entre 18 y 30 m (11–19 en Baja). Tira y matas comparten `softNormal`, `undersideShade` y AO: cambiar uno solo hace visible la transición. La máscara del césped (`GrassTuftMask`) no sirve aquí: entera y de frente parece una estrella de mar.
+- **Bordes** (`scene/GrassBorders.js` + `scene/BorderTufts.js`, `#debug` «Bordes · matas»): las MISMAS matas del césped (máscara, tamaño y color de `Grass.js`), hundidas a la mitad para que solo asomen las puntas. Solo en la cresta y colgando del borde inferior; la cara va limpia (cubrirla de hojas se probó y era demasiado, y una mata suelta entera parece una manita). La tira mide ~0,35 m y su cara mira hacia abajo desde media altura: por eso `FACE` llega a −0,6. Repartidas una vez en CPU (`borderTuftSpacing`), un draw por trozo de 28 m, solo cerca: encogen entre 18 y 30 m (11–19 en Baja). Tira y matas comparten `softNormal`, `undersideShade` y AO: cambiar uno solo hace visible la transición.
 - `falloff(desde, hasta, x)` de `NoiseNodes.js` para un smoothstep descendente: con los límites al revés el resultado no está definido en WGSL.
 
 ## Animaciones del personaje

@@ -4,7 +4,7 @@
  * Replica del material híbrido de Blender que mezcla:
  *   1. **Grass** (tres verdes planos en manchas de ruido Perlin, estilo Petit Planet;
  *      horneado por Floor y compartido con las matas de Grass.js)
- *   2. **Dirt / sand** (tierra ocre y arena dorada pintadas, ver dirtPalette)
+ *   2. **Dirt / sand** (tres tonos planos por zona, ver groundField y dirtPalette)
  *   3. **Slabs overlay** (textura tileada de baldosas modulando en multiply)
  *
  * Máscaras:
@@ -27,7 +27,7 @@ import {
     attribute, uv, texture as textureNode,
     positionWorld, vertexStage,
     positionGeometry, modelWorldMatrix, cameraPosition,
-    sin, floor, fract, length, step,
+    sin, floor, fract, length, step, exp, fwidth,
     smoothstep, mix, If, sRGBTransferEOTF, mx_noise_float
 } from 'three/tsl'
 import { hashTexture, smoothNoiseTexture, falloff } from './NoiseNodes.js'
@@ -105,90 +105,107 @@ export const grassPalette = (uniforms, wp = vertexStage(positionWorld), inside =
 }
 
 /**
- * Bare ground: ochre earth inland, warm golden sand at the lake, after Petit
- * Planet. Both are the same recipe -- a flat colour with broad, soft, painted
- * mottling, a very fine grain and a few loose specks -- and differ in palette
- * and in what is drawn on top:
+ * The drawing of the bare ground, as one smooth number per point of the map:
+ * low = dark tone, middle = base tone, high = light tone. Floor bakes it into
+ * the ALPHA of the lawn's palette bake, and dirtPalette cuts it into three flat
+ * tones -- the lawn's own recipe, so the two sit side by side as one painting.
  *
- *   earth  cloudy dabs about a step across; nothing with an edge.
- *   sand   long shallow ridges swept along the shore. Their phase follows the
- *          distance to the water AND the height, so on the flat they run
- *          parallel to it and where a dune rises they bend around its foot.
+ *   earth  the lawn's rounded blotches, larger.
+ *   sand   ridges drawn like a cartoon dune: a dark stroke with a light one
+ *          beside it and plain sand between. Each ridge starts and ends on its
+ *          own and tapers, because its strength is what varies along it. They
+ *          run with the shore and bend round the foot of the dunes, because
+ *          their position counts the height as well as the distance.
  *
- * Next to the water both darken into a wet band. Heights are read before the
- * planet curve (positionGeometry): the curved ones move with the player and
- * the pattern would crawl.
- *
- * Five texture fetches, all on the shared noise. Grain and specks fade out
- * with distance by hand, because the noise has no mipmaps and there are no
- * derivatives inside the branch this runs in.
+ * Cutting a smooth field gives clean edges at any distance from a texel of
+ * ~6 cm, which a baked picture of the strokes would not.
  */
-const dirtPalette = (uniforms) => {
+export const groundField = (uniforms, wp, height) => Fn(() => {
+    const u = uniforms
+    const p = wp.xz
+    const q = p.mul(u.uGroundScale).toVar()
+    const warp = vec2(
+        mx_noise_float(q.mul(0.5).add(vec2(41.7, 9.2))),
+        mx_noise_float(q.mul(0.5).add(vec2(-13.1, 27.4)))
+    ).toVar()
+    const bent = q.add(warp.mul(0.7)).toVar()
+    const blotch = mx_noise_float(bent).add(mx_noise_float(bent.yx.mul(2.1).add(5.3)).mul(0.25))
+
+    const across = p.y.add(height.mul(0.9)).add(warp.x.mul(u.uRippleWarp)).div(u.uRippleSpacing).toVar()
+    const id = floor(across)
+    const f = fract(across).sub(0.5).div(u.uRippleWidth).toVar()
+    // -f e^(-f^2): one trough and one crest, zero everywhere else.
+    const stroke = f.mul(exp(f.mul(f).negate())).mul(2.33)
+    const along = mx_noise_float(vec2(p.x.mul(0.2), id.mul(7.31)))
+    const ridge = stroke.mul(smoothstep(-0.12, 0.3, along))
+
+    return mix(blotch, ridge, beachAt(u, p)).mul(0.5).add(0.5)
+})()
+
+/** 0 on the island's earth, 1 on the lake's sand. */
+const beachAt = (u, p) => smoothstep(u.uBeachStartZ, u.uBeachEndZ, p.y).mul(u.uBeachStrength)
+
+/**
+ * Bare ground: ochre earth inland, golden sand at the lake. Three flat tones
+ * cut from the baked `field` (see groundField), a few painted pebbles, and a
+ * damp band along the water, also with a clean edge.
+ *
+ * `field` is null for what has no bake behind it (the sand castle): the base
+ * tone alone. `soft` is how much the field changes across a pixel; it widens
+ * the cuts with distance so they never alias.
+ *
+ * Heights are read before the planet curve (positionGeometry): the curved ones
+ * move with the player and the damp band would crawl.
+ *
+ * One fetch, for the pebbles. The field came with the lawn's tone.
+ */
+const dirtPalette = (uniforms, field = null, soft = float(0)) => {
     const wp = vertexStage(positionWorld)
     const height = vertexStage(modelWorldMatrix.mul(vec4(positionGeometry, 1)).y)
     return Fn(() => {
-        const p = wp.xz.toVar()
         const u = uniforms
+        const p = wp.xz
+        const beach = beachAt(u, p).toVar()
+        const base = mix(u.uEarthMid, u.uSandMid, beach)
+        if (!field) return base
 
-        // Turned off the axes, so no lattice lines up with the shore.
-        const q = vec2(p.x.mul(0.82).sub(p.y.mul(0.57)), p.x.mul(0.57).add(p.y.mul(0.82))).toVar()
-        const broad = softNoise(q.mul(u.uGroundCloudScale)).toVar()
-        const mid = softNoise(q.mul(u.uGroundCloudScale.mul(3.7)).add(broad.zw.mul(1.5))).toVar()
+        const e = soft.add(u.uGroundEdge)
+        const toMid = smoothstep(u.uGroundStop1.sub(e), u.uGroundStop1.add(e), field)
+        const toLight = smoothstep(u.uGroundStop2.sub(e), u.uGroundStop2.add(e), field)
+        const ground = mix(
+            mix(mix(u.uEarthDark, u.uSandDark, beach), base, toMid),
+            mix(u.uEarthLight, u.uSandLight, beach), toLight).toVar()
 
-        const dist = length(cameraPosition.sub(wp))
-        const near = falloff(u.uGroundDetailFar, u.uGroundDetailFar.mul(0.25), dist).toVar()
-        const grain = softNoise(p.mul(u.uGroundGrainScale)).x.sub(0.5).mul(near)
+        // Pebbles: at most one per cell, kept clear of the cell's edge so none
+        // is cut. A flat pale blob with a darker underside, like a dab of paint.
+        const cellUv = p.mul(u.uPebbleScale).toVar()
+        const h = textureNode(hashTexture, floor(cellUv).add(0.5).div(256)).level(0).toVar()
+        const size = h.w.mul(0.035).add(0.03)
+        const d = fract(cellUv).sub(h.xy.mul(0.7).add(0.15)).div(size)
+            .mul(vec2(1, h.x.mul(0.5).add(1))).toVar()
+        const there = step(float(1).sub(u.uPebbleAmount), h.z)
+            .mul(falloff(26, 14, length(cameraPosition.sub(wp))))
+        const r = length(d)
+        ground.assign(mix(ground, ground.mul(u.uPebbleShade), falloff(1.1, 0.95, length(d.sub(vec2(0.12, 0.35)))).mul(there)))
+        ground.assign(mix(ground, mix(ground, u.uPebble, 0.8), falloff(1, 0.85, r).mul(there)))
 
-        const beach = smoothstep(u.uBeachStartZ, u.uBeachEndZ, p.y.add(broad.x.sub(0.5).mul(5)))
-            .mul(u.uBeachStrength).toVar()
-
-        // Earth.
-        const cloud = broad.y.mul(0.55).add(mid.x.mul(0.45))
-        const earth = mix(u.uSandColor2, u.uSandColor1, smoothstep(0.22, 0.78, cloud))
-
-        // Sand. The ridges come in groups: `sweep` fades whole stretches out.
-        const phase = p.y.add(height.mul(0.9)).add(broad.z.sub(0.5).mul(u.uRippleWarp))
-            .add(mid.y.sub(0.5).mul(0.35))
-        const wave = sin(phase.mul(u.uRippleScale)).mul(0.6)
-            .add(sin(phase.mul(u.uRippleScale.mul(2.3)).add(broad.w.mul(6))).mul(0.4))
-        const sweep = smoothstep(0.3, 0.7, broad.w.mul(0.65).add(mid.z.mul(0.35)))
-        const ridge = wave.mul(sweep).mul(u.uRippleStrength)
-        const drift = broad.y.mul(0.7).add(mid.x.mul(0.3))
-        const sand = mix(u.uBeachColor2, u.uBeachColor1,
-            smoothstep(0.15, 0.85, drift.add(ridge)))
-
-        const ground = mix(earth, sand, beach).toVar()
-
-        // Damp ground hugging the waterline, with a wandering upper edge.
-        const wet = falloff(u.uWetTop, u.uWetTop.sub(0.32), height.add(broad.x.sub(0.5).mul(0.22)))
-        ground.assign(mix(ground, ground.mul(u.uWetTint), wet))
-
-        // Specks: pebbles and shell crumbs, at most one per cell, kept clear of
-        // the cell's edge so none is cut. Pale or rusty, never outlined.
-        const cellUv = q.mul(u.uSpeckScale).toVar()
-        const cell = floor(cellUv)
-        const h = textureNode(hashTexture, cell.add(0.5).div(256)).level(0).toVar()
-        const d = fract(cellUv).sub(h.xy.mul(0.7).add(0.15)).toVar()
-        const size = h.w.mul(0.05).add(0.03)
-        const speck = falloff(size, size.mul(0.45), length(d.mul(vec2(1, h.x.mul(0.8).add(1)))))
-            .mul(step(float(1).sub(u.uSpeckAmount), h.z)).mul(near)
-        const speckTone = mix(u.uSpeckDark, u.uSpeckLight, step(0.45, fract(h.w.mul(9.7))))
-        ground.assign(mix(ground, ground.mul(speckTone), speck.mul(0.75)))
-
-        return ground.mul(grain.mul(u.uGroundGrain).add(1))
+        // Damp ground along the waterline, its upper edge a lazy hand-drawn wave.
+        const edge = u.uWetTop.add(sin(p.x.mul(0.85)).mul(0.05)).add(sin(p.x.mul(2.1).add(p.y)).mul(0.03))
+        ground.assign(mix(ground, ground.mul(u.uWetTint), falloff(edge, edge.sub(0.05), height)))
+        return ground
     })()
 }
 
 /**
  * Mask luminance -> how much of the ground is grass. The bake's edge is a blur
- * about half a metre wide; two sizes of noise shift where it is cut, so the
- * narrow threshold leaves a ragged, bladed border instead of a green haze over
- * the earth. The CPU copies (tufts, footsteps) use the plain threshold.
+ * about half a metre wide; noise the size of a tuft's fingers shifts where it
+ * is cut, so the narrow threshold leaves a lobed, tufted border instead of a
+ * green haze over the earth. The CPU copies (tufts, footsteps) use the plain threshold.
  */
 export const grassMaskAt = (uniforms, luminance) => {
     const w = vertexStage(positionWorld).xz
     const p = vec2(w.x.mul(0.8).sub(w.y.mul(0.6)), w.x.mul(0.6).add(w.y.mul(0.8)))
-    const rag = softNoise(p.mul(4.5)).x.mul(0.35).add(softNoise(p.mul(14)).y.mul(0.65)).sub(0.5)
+    const rag = softNoise(p.mul(5)).x.sub(0.5)
     return smoothstep(uniforms.uGrassMaskLow, uniforms.uGrassMaskHigh,
         luminance.add(rag.mul(uniforms.uGrassEdgeRag)))
 }
@@ -230,6 +247,8 @@ export function createFloorColorNode(uniforms, options = {}) {
     // bake has mipmaps, and a mipmapped sample needs derivatives, which are
     // only defined in uniform control flow -- Firefox's WGSL enforces that.
     let bakedSample = null
+    let field = null        // the bake's alpha: the drawing of the bare ground
+    let fieldSoft = null
     // The ground under the lawn is the SHADE between the tufts: the tone, a
     // little darker. Grass.js shades each tuft's base to exactly this value.
     const grassAt = () => (bakedSample ?? grassPalette(uniforms)).mul(uniforms.uGrassGroundShade)
@@ -268,13 +287,16 @@ export function createFloorColorNode(uniforms, options = {}) {
         if (bakedGrass) {
             const wp = vertexStage(positionWorld)
             const bakeUv = wp.xz.sub(bakedGrass.origin).mul(bakedGrass.invSize)
-            bakedSample = sRGBTransferEOTF(textureNode(bakedGrass.texture, bakeUv).rgb).toVar()
+            const texel = textureNode(bakedGrass.texture, bakeUv).toVar()
+            bakedSample = sRGBTransferEOTF(texel.rgb).toVar()
+            field = texel.a
+            fieldSoft = fwidth(field).toVar()
         }
 
         // Only the palette a pixel actually shows.
         //
         // Both used to be computed everywhere and blended by the mask -- two
-        // octave stacks of noise for the grass, five fetches for the dirt,
+        // octave stacks of noise for the grass, two voronoi passes for the dirt,
         // on every pixel of the largest surface on
         // screen. But the mask is a smoothstep: past its edges it is exactly
         // 0 or exactly 1, and mix() there returns one input untouched. So
@@ -286,11 +308,11 @@ export function createFloorColorNode(uniforms, options = {}) {
         If(grassMask.greaterThanEqual(1.0), () => {
             baseColor.assign(grassAt())
         }).ElseIf(grassMask.lessThanEqual(0.0), () => {
-            baseColor.assign(dirtPalette(uniforms))
+            baseColor.assign(dirtPalette(uniforms, field, fieldSoft))
         }).Else(() => {
             // A thin shaded line on the earth, where the blades overhang it.
             const lip = smoothstep(0, 0.5, grassMask).mul(uniforms.uGrassEdgeShade).oneMinus()
-            baseColor.assign(mix(dirtPalette(uniforms).mul(lip), grassAt(), smoothstep(0.35, 0.9, grassMask)))
+            baseColor.assign(mix(dirtPalette(uniforms, field, fieldSoft).mul(lip), grassAt(), smoothstep(0.35, 0.9, grassMask)))
         })
 
         // Slabs overlay — multiply by tiled slabs pattern where attribute > threshold.

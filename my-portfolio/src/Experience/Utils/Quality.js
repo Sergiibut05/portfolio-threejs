@@ -253,7 +253,7 @@ export default class Quality extends EventEmitter {
     get grassViewRadius() { return this.isLow ? 12.5 : (this.isMobileHigh ? 14.5 : 18) }
     get grassViewAhead()  { return this.isLow ? 8 : (this.isMobileHigh ? 9.5 : 12) }
     /** Metres between the tufts on the cliffs' grass borders (BorderTufts.js). */
-    get borderTuftSpacing() { return this.isLow ? 0.105 : (this.isMobileHigh ? 0.09 : 0.075) }
+    get borderTuftSpacing() { return this.isLow ? 0.16 : 0.12 }
     // Tree leaf density and trunk detail per level: see treeLod() in
     // World/scene/TreeShapes.js.
 

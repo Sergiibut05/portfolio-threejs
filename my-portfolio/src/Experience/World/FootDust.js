@@ -284,10 +284,10 @@ export default class FootDust {
     _sandAt(x, z) {
         const out = this._sand
         const u = this.experience.world?.patioScene?.pieces?.floor?.uniforms
-        if (u?.uSandColor1 && u?.uBeachColor1) {
+        if (u?.uEarthMid && u?.uSandMid) {
             const t = THREE.MathUtils.smoothstep(z, u.uBeachStartZ.value, u.uBeachEndZ.value) *
                 (u.uBeachStrength?.value ?? 1)
-            out.copy(u.uSandColor1.value).lerp(u.uBeachColor1.value, t + (1 - t) * this.sandHue)
+            out.copy(u.uEarthMid.value).lerp(u.uSandMid.value, t + (1 - t) * this.sandHue)
         } else {
             out.setRGB(0.86, 0.61, 0.35)
         }

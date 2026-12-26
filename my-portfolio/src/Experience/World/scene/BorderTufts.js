@@ -1,28 +1,28 @@
 /**
- * BorderTufts — real grass on the green lips that crown the cliffs.
+ * BorderTufts — the lawn's own tufts on the green lips that crown the cliffs.
  *
  * The borders are a smooth, rounded strip: from up close it reads as moulded
- * plastic. This lays small fans of short leaves all over the strip, like
- * shingles, pointing up on top and down toward the lower edge: along the
- * top they break the silhouette into
- * blades, on the face their overlapping tones draw a soft leafy pattern, and
- * along the lower rim they hang over the wall as a fringe.
+ * plastic. This stands on it the same tufts as on the ground (Grass.js): the
+ * same silhouette, size and colour, so strip and lawn are one grass. Like
+ * there, a tuft is the colour of what it stands on, overlaps its neighbours and
+ * is half buried, so only a row of fingertips shows. They stand on the crown,
+ * where they break the outline, and hang from the lower rim; the face between
+ * stays clean. Loose ones on the face, or standing whole, read as little hands.
  *
  * They only exist near the camera. Each tuft shrinks into the strip between
- * `uFadeNear` and `uFadeFar`, so nothing pops: from afar the smooth strip,
- * which has the same colour, is all there is. Chunks wholly past that distance
- * are not drawn at all.
+ * `uFadeNear` and `uFadeFar`, so nothing pops, and chunks wholly past that
+ * distance are not drawn at all.
  *
  * Scattered once on the CPU over the border's own triangles (dart throwing:
  * random points kept at least `spacing` apart, which covers evenly without
- * rows), then 1 draw per ~14 m chunk: one instanced quad, 16 + 4 bytes per
- * tuft, placed in the vertex shader. Colour from the lawn's palette bake and
- * light from the strip's own normal, so tuft and strip melt together.
+ * rows), then 1 draw per chunk: one instanced quad, 16 + 4 bytes per tuft,
+ * placed in the vertex shader. Colour from the lawn's palette bake and light
+ * from the strip's own normal.
  */
 import * as THREE from 'three'
 import {
     Fn, float, vec2, vec3, vec4, uniform, uv, attribute, texture, varyingProperty, positionGeometry,
-    smoothstep, mix, floor, fract, step, sin, cos, length, normalize, dot, clamp, Discard, mrt,
+    smoothstep, mix, floor, fract, step, length, normalize, Discard, mrt,
     cameraPosition, cameraWorldMatrix, cameraViewMatrix, sRGBTransferEOTF
 } from 'three/tsl'
 import Experience from '../../Experience.js'
@@ -31,6 +31,7 @@ import { dayNightLitTint } from '../DayNight.js'
 import { AO_MASK } from '../aoMask.js'
 import { FX_NO_OCCLUDE_LAYER } from '../../Renderer.js'
 import { REAL_SHADOWS_SUPPORTED } from '../../Utils/DeviceCaps.js'
+import { createTuftMaskTexture, TUFT_VARIANTS, MASK_STYLES, MASK_CELL, MASK_MARGIN } from '../TSL/GrassTuftMask.js'
 
 /**
  * The normal a border is lit with, strip and tufts alike: its own, turned up.
@@ -43,12 +44,21 @@ export const softNormal = (n) => normalize(vec3(n.x, n.y.max(-0.1).add(0.9), n.z
 /** And the shade those normals no longer give, soft, toward the lower edge. */
 export const undersideShade = (n) => mix(0.72, 1, smoothstep(-0.6, 0.6, n.y))
 
-const CHUNK = 14
+const CHUNK = 28
 
 /** Triangles bigger than this (m²) are the plateau behind a strip, not the
  *  strip: only a band next to the rim gets tufts. */
 const PLATEAU_AREA = 0.25
 const PLATEAU_BAND = 0.7
+
+/** Normals (y) between the lower rim and the crown: the face, left bare. The
+ *  strip's front leans down from half its height, hence such a low first one. */
+const FACE = [-0.6, 0.7]
+
+/** The crown: this close (m) to the highest strip around. The scallops on the
+ *  face look up too. */
+const CROWN = 0.05
+const COLUMN = 0.25
 
 /** Cell (m) of the check for tufts hanging apart from the strip. */
 const ORPHAN = 0.1
@@ -65,61 +75,6 @@ function rng(seed) {
         t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
-}
-
-const VARIANTS = 4
-const CELL = 128
-const MARGIN = 8
-
-/**
- * The tuft: a fan of short, fat, pointed leaves out of a common base, white on
- * black, 4 variants in a row. Not the lawn's splat (GrassTuftMask.js): that one
- * is buried to the waist in the ground, and whole, seen from the front at arm's
- * length, its fingers all round make it a starfish.
- */
-function createLeafFanTexture() {
-    const canvas = document.createElement('canvas')
-    canvas.width = CELL * VARIANTS
-    canvas.height = CELL
-    const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, canvas.width, CELL)
-    ctx.fillStyle = '#fff'
-    // A soft edge, cut in the shader: rounds the notches between leaves.
-    ctx.shadowColor = '#fff'
-    ctx.shadowBlur = 3
-    const rand = rng(23)
-    const S = CELL - MARGIN * 2
-    for (let k = 0; k < VARIANTS; k++) {
-        const cx = k * CELL + CELL / 2
-        const cy = CELL - MARGIN - S * 0.34          // base, canvas y down
-        ctx.beginPath()
-        ctx.ellipse(cx, cy + S * 0.02, S * 0.27, S * 0.22, 0, 0, Math.PI * 2)
-        ctx.fill()
-        const leaves = 12 + Math.floor(rand() * 3)
-        for (let i = 0; i < leaves; i++) {
-            const t = (i + 0.5 + (rand() - 0.5) * 0.5) / leaves * 2 - 1     // -1..1
-            const a = t * 2.7                                               // from straight up, nearly all round
-            // Long in the middle, short at the sides.
-            const len = S * (0.6 - 0.27 * Math.abs(t)) * (0.78 + rand() * 0.22)
-            const w = S * (0.075 + rand() * 0.03)
-            const bend = (rand() - 0.5) * 0.3 + t * 0.12
-            ctx.save()
-            ctx.translate(cx + t * S * 0.08, cy)
-            ctx.rotate(a)
-            ctx.beginPath()
-            ctx.moveTo(-w, 0)
-            ctx.quadraticCurveTo(-w * 1.25, -len * 0.6, bend * len * 0.5, -len)
-            ctx.quadraticCurveTo(w * 1.25, -len * 0.6, w, 0)
-            ctx.fill()
-            ctx.restore()
-        }
-    }
-    const tex = new THREE.CanvasTexture(canvas)
-    tex.colorSpace = THREE.NoColorSpace
-    tex.minFilter = THREE.LinearMipmapLinearFilter
-    tex.anisotropy = 4
-    return tex
 }
 
 /** Accepts points at least `r` apart (3D hash grid). */
@@ -162,6 +117,9 @@ function scatter(meshes, spacing) {
     const n = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
     const e1 = new THREE.Vector3(), e2 = new THREE.Vector3()
     const normalMatrix = new THREE.Matrix3()
+    const cell = (v) => Math.floor(v / ORPHAN)
+    const faces = new Set() // cells with strip in them, but for its underside
+    const tops = new Map()  // ground column -> highest point of the strip
     const plateau = []      // flat arrays of 9: the big triangles
     const rim = []          // [x, z, outward x, outward z] along the strip
 
@@ -206,7 +164,11 @@ function scatter(meshes, spacing) {
                 const x = at(X), z = at(Z)
                 const nx = nt(X), ny = nt(Y), nz = nt(Z)
                 const l = Math.hypot(nx, ny, nz) || 1
-                put(x, at(Y), z, nx / l, ny / l, nz / l)
+                const y = at(Y), up1 = ny / l
+                if (up1 > -0.35) faces.add(cell(x) + ',' + cell(y) + ',' + cell(z))
+                const col = Math.floor(x / COLUMN) + ',' + Math.floor(z / COLUMN)
+                if (!(tops.get(col) >= y)) tops.set(col, y)
+                if (up1 < FACE[0] || up1 > FACE[1]) put(x, y, z, nx / l, up1, nz / l)
                 const h = Math.hypot(nx, nz)
                 if (ny / l > 0.4 && h > 0.05) rim.push(x, z, nx / h, nz / h)
             }
@@ -215,16 +177,20 @@ function scatter(meshes, spacing) {
 
     // Underside roots with no face close above them would hang on the wall on
     // their own.
-    const cell = (v) => Math.floor(v / ORPHAN)
-    const faces = new Set()
-    for (const t of out) if (t.ny > -0.35) faces.add(cell(t.x) + ',' + cell(t.y) + ',' + cell(t.z))
     const near = (t) => {
         for (let a = -1; a <= 1; a++) for (let b = 0; b <= 1; b++) for (let c = -1; c <= 1; c++) {
             if (faces.has((cell(t.x) + a) + ',' + (cell(t.y) + b) + ',' + (cell(t.z) + c))) return true
         }
         return false
     }
-    out = out.filter((t) => t.ny > -0.35 || near(t))
+    const onCrown = (t) => {
+        const cx = Math.floor(t.x / COLUMN), cz = Math.floor(t.z / COLUMN)
+        for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+            if (tops.get((cx + a) + ',' + (cz + c)) > t.y + CROWN) return false
+        }
+        return true
+    }
+    out = out.filter((t) => t.ny > FACE[1] ? onCrown(t) : (t.ny > -0.35 || near(t)))
 
     // The band of plateau next to the rim, thinning as it goes in, so the
     // strip's grass does not end in a line.
@@ -278,26 +244,21 @@ export default class BorderTufts {
 
     _setMaterial(palette, floorUniforms) {
         const U = this.uniforms = {
-            size: uniform(0.19),
-            // How far a tuft stands off the strip, and how much of that is random:
-            // the random part is what stacks them like shingles.
-            lift: uniform(0.02),
-            stack: uniform(0.045),
-            // Tones: per tuft, and from its root to its tips.
-            variation: uniform(0.1),
-            rootShade: uniform(0.93),
-            tipLift: uniform(1.05),
-            fringe: uniform(0.05),
+            // Size and cut as in Grass.js; sunk deeper, for they are seen
+            // from the front, against the sky or the wall.
+            size: uniform(0.18),
+            sink: uniform(0.5),
+            lift: uniform(0.015),
             fadeNear: uniform(18),
             fadeFar: uniform(30),
-            cutoff: uniform(0.35)
+            cutoff: uniform(0.05)
         }
-        const mask = this.mask = createLeafFanTexture()
+        const mask = createTuftMaskTexture()    // shared with the lawn
         const groundShade = floorUniforms?.uGrassGroundShade ?? float(1)
         const ao = floorUniforms?.uGrassAo ?? float(0.35)
 
         const vColor = varyingProperty('vec3', 'vBorderColor')
-        const vShape = varyingProperty('vec3', 'vBorderShape')     // seed, spin, points down
+        const vSeed = varyingProperty('float', 'vBorderSeed')
         const vNormal = varyingProperty('vec3', 'vBorderNormal')
         const vRoot = varyingProperty('vec3', 'vBorderRoot')
 
@@ -307,41 +268,25 @@ export default class BorderTufts {
             const r1 = root.w
             const r2 = fract(r1.mul(17.31))
             const r3 = fract(r1.mul(53.77))
-            const r4 = fract(r1.mul(131.9))
 
+            // Turned about the vertical to the camera, leaning a little with it.
             const camRight = cameraWorldMatrix.element(0).xyz
-            const camUp = cameraWorldMatrix.element(1).xyz
-
-            // On the face, half turned to the wall: a pattern that belongs to
-            // the strip instead of following the camera. On top, to the camera.
-            const flatRight = normalize(vec3(camRight.x, 0, camRight.z))
-            const along = vec3(n.z, 0, n.x.negate())
-            const right = normalize(mix(flatRight, along, clamp(dot(flatRight, along), 0, 1).mul(0.6)))
-            const up = normalize(vec3(0, 1, 0).add(camUp.mul(0.6)))
+            const right = normalize(vec3(camRight.x, 0, camRight.z))
+            const up = normalize(vec3(0, 1, 0).add(cameraWorldMatrix.element(1).xyz.mul(0.6)))
+            // On the lower rim they grow downward.
+            const way = step(0, n.y).mul(2).sub(1)
 
             const dist = length(root.xyz.sub(cameraPosition))
-            const size = U.size.mul(r2.mul(0.5).add(0.75))
-                .mul(smoothstep(U.fadeNear, U.fadeFar, dist.add(r3.mul(3))).oneMinus())
-
-            // The lowest ones slide down over the wall: the fringe.
-            const hang = smoothstep(-0.5, -0.1, n.y).oneMinus().mul(U.fringe).mul(r4.add(0.3))
-            const centre = root.xyz
-                .add(normalize(vec3(n.x, n.y.max(0), n.z).add(vec3(0, 0.001, 0))).mul(U.lift.add(U.stack.mul(r3))))
-                .sub(vec3(0, hang, 0))
-
-            const g = positionGeometry.xy
-            const p = centre
-                .add(right.mul(g.x.mul(size)))
-                .add(up.mul(g.y.mul(size).mul(0.92)))
+            const size = U.size.mul(smoothstep(U.fadeNear, U.fadeFar, dist.add(r3.mul(3))).oneMinus())
+            const g = positionGeometry.xy.add(vec2(0, 0.5))
+            const p = root.xyz
+                .add(vec3(n.x, n.y.max(0), n.z).mul(U.lift))
+                .add(right.mul(g.x.mul(size).mul(r2.mul(0.45).add(0.8))))
+                .add(up.mul(g.y.sub(U.sink).mul(size).mul(r3.mul(0.5).add(0.75)).mul(way)))
 
             const st = root.xz.sub(palette.origin).mul(palette.invSize)
-            const tone = sRGBTransferEOTF(texture(palette.texture, st).level(0).rgb).mul(groundShade).mul(undersideShade(n))
-            const v = r4.sub(0.5).mul(2).mul(U.variation)
-            // Lighter ones lean yellow, darker ones blue-green.
-            vColor.assign(tone.mul(vec3(1).add(vec3(1.15, 1, 0.55).mul(v))))
-            // Up on top, down toward the lower edge, mixed in between.
-            const down = step(mix(-0.35, 0.45, fract(r1.mul(211.3))), n.y).oneMinus()
-            vShape.assign(vec3(r2, r3.sub(0.5).mul(0.9), down))
+            vColor.assign(sRGBTransferEOTF(texture(palette.texture, st).level(0).rgb).mul(groundShade).mul(undersideShade(n)))
+            vSeed.assign(r1)
             vNormal.assign(softNormal(n))
             // Shadow looked up clear of the strip: just outside it, the lowest
             // tufts fell in or out of its own shadow one by one.
@@ -350,22 +295,18 @@ export default class BorderTufts {
         })()
 
         const color = Fn(() => {
-            const seed = vShape.x
-            const c = uv().sub(0.5).mul(vShape.z.mul(-2).add(1))
-            // Each one turned a little, about its centre.
-            const cs = cos(vShape.y), sn = sin(vShape.y)
-            const q = vec2(c.x.mul(cs).sub(c.y.mul(sn)), c.x.mul(sn).add(c.y.mul(cs))).add(0.5)
-            const pick = seed.mul(VARIANTS)
-            const mu = mix(q.x, q.x.oneMinus(), step(0.5, fract(pick)))
-            // Clamped into the black margin of its own cell: turning a square
-            // takes its corners out of it.
+            // The lawn's first silhouette style, one of its variants, mirrored
+            // at random (the mask lookup of Grass.js).
+            const pick = fract(vSeed.mul(7.31)).mul(TUFT_VARIANTS)
+            const mu = mix(uv().x, uv().x.oneMinus(), step(0.5, fract(pick)))
+            const inner = (MASK_CELL - 2 * MASK_MARGIN) / MASK_CELL
+            const m0 = MASK_MARGIN / MASK_CELL
             const coverage = texture(mask, vec2(
-                floor(pick).min(VARIANTS - 1).add(clamp(mu, 0.02, 0.98)).div(VARIANTS),
-                clamp(q.y, 0.02, 0.98)
+                mu.mul(inner).add(m0).div(MASK_STYLES),
+                floor(pick).add(uv().y.mul(inner).add(m0)).div(TUFT_VARIANTS)
             )).r
             Discard(coverage.lessThan(U.cutoff))
-            const shade = mix(U.rootShade, U.tipLift.sub(vShape.z.mul(0.06)), smoothstep(0.3, 0.9, q.y))
-            return vec4(vColor.mul(shade).mul(dayNightLitTint), 1)
+            return vec4(vColor.mul(dayNightLitTint), 1)
         })()
 
         const material = this.material = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide })
@@ -383,8 +324,6 @@ export default class BorderTufts {
         const q = this.experience.quality
         this.uniforms.fadeNear.value = q.isLow ? 11 : 18
         this.uniforms.fadeFar.value = q.isLow ? 19 : 30
-        // Fewer tufts are bigger ones, so the strip stays covered.
-        this.uniforms.size.value = 0.13 + q.borderTuftSpacing * 0.8
         const t0 = performance.now()
         const roots = scatter(this.meshes, q.borderTuftSpacing)
         const chunks = new Map()
@@ -450,13 +389,8 @@ export default class BorderTufts {
         f.close()
         f.add(this.group, 'visible').name('Visible')
         f.add(U.size, 'value', 0.05, 0.4, 0.005).name('Tamaño (m)')
+        f.add(U.sink, 'value', 0, 0.8, 0.01).name('Hundida')
         f.add(U.lift, 'value', 0, 0.1, 0.002).name('Despegue')
-        f.add(U.stack, 'value', 0, 0.15, 0.005).name('Capas')
-        f.add(U.fringe, 'value', 0, 0.2, 0.005).name('Flecos')
-        f.add(U.variation, 'value', 0, 0.4, 0.01).name('Variación de tono')
-        f.add(U.rootShade, 'value', 0.5, 1.2, 0.01).name('Raíz')
-        f.add(U.tipLift, 'value', 0.8, 1.5, 0.01).name('Punta')
-        f.add(U.cutoff, 'value', 0.02, 0.9, 0.01).name('Corte de la máscara')
         f.add(U.fadeNear, 'value', 2, 60, 0.5).name('Encogen desde (m)')
         f.add(U.fadeFar, 'value', 4, 80, 0.5).name('Desaparecen a (m)')
     }
@@ -475,6 +409,5 @@ export default class BorderTufts {
         this._clear()
         this.scene.remove(this.group)
         this.material.dispose()
-        this.mask.dispose()
     }
 }
