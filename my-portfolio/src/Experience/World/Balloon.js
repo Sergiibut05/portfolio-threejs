@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import {
     Fn, float, vec3, normalWorld, cameraPosition, positionWorld,
-    normalize, dot, pow, clamp, mix, sub, max as tslMax
+    normalize, dot, pow, clamp, mix, sub
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { ignoreAO } from './aoMask.js'
@@ -252,7 +252,8 @@ const _balloonColor = () => {
         const viewDir = normalize(sub(cameraPosition, positionWorld))
 
         // Fresnel: bright/lighter at grazing angles
-        const NdotV = tslMax(dot(normal, viewDir), float(0.0))
+        // Clamped to 1 too: a hair over it, pow gets a negative base (NaN on D3D).
+        const NdotV = clamp(dot(normal, viewDir), float(0.0), float(1.0))
         const fresnel = pow(sub(float(1.0), NdotV), float(2.5))
 
         const base = vec3(0.95, 0.15, 0.2)
@@ -272,7 +273,7 @@ const _balloonOpacity = () => {
         const normal = normalWorld
         const viewDir = normalize(sub(cameraPosition, positionWorld))
 
-        const NdotV = tslMax(dot(normal, viewDir), float(0.0))
+        const NdotV = clamp(dot(normal, viewDir), float(0.0), float(1.0))
         const fresnel = pow(sub(float(1.0), NdotV), float(2.2))
 
         // Slightly more transparent at edges for translucent feel

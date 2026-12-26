@@ -402,7 +402,12 @@ export default class Renderer {
         scenePass.getTexture(AO_MASK).type = THREE.UnsignedByteType
         scenePass.getTexture(AO_NORMAL).type = THREE.UnsignedByteType
 
-        const sceneColor = scenePass.getTextureNode('output')
+        // Nothing invalid gets past this line. A single NaN or infinite pixel
+        // in the scene is invisible on its own, but the bloom blurs down to
+        // 1/32 of the resolution and spreads it over ~1000 px: whole-screen
+        // black flashes. max() first, so a NaN resolves to 0.
+        const sceneTexel = scenePass.getTextureNode('output')
+        const sceneColor = vec4(sceneTexel.rgb.max(0).min(1000), sceneTexel.a)
 
         // 0. Ambient occlusion (high only) — contact shadow where things meet.
         let sceneShaded = sceneColor

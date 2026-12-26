@@ -203,7 +203,12 @@ export function applyDefaultLighting(material, { lawn = null } = {}) {
             const gloss = pow(max(N.dot(H), 0), L.sheenPower).mul(L.sheen).mul(NdotL).mul(shadow)
             const glossRgb = mix(diffuseColor.rgb, L.sheenColor, 0.5).mul(sunRadiance).mul(gloss)
             // Grazing lift toward the sky's light.
-            const rim = pow(float(1).sub(max(N.dot(V), 0)), L.rimPower).mul(L.rim)
+            // Clamped AFTER the subtraction: where the ground faces the camera
+            // head on, N.V rounds to a hair over 1, and pow of a negative is
+            // NaN on Direct3D. One such pixel (and lawn = 0 does not help:
+            // NaN * 0 is NaN) went through the bloom's blur and blacked out
+            // half the screen for a frame -- the beach dune, at dusk.
+            const rim = pow(N.dot(V).oneMinus().clamp(0, 1), L.rimPower).mul(L.rim)
             const rimRgb = diffuseColor.rgb.mul(hemiSky.add(direct.mul(0.5))).mul(rim)
             rgb = rgb.add(glossRgb.add(rimRgb).mul(lawn).mul(1 / Math.PI))
         }
