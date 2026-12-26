@@ -1,7 +1,7 @@
 """
 The three sounds of the entry animation (src/Experience/Intro).
 
-    python3 tools/synth-intro-sfx.py [A|B|C] [folder]   # numpy + scipy; B into audio-source/sfx/intro
+    python3 tools/synth-intro-sfx.py [A|B|C] [folder]   # numpy + scipy; A into audio-source/sfx/intro
     node tools/transcode-sfx.mjs                        # and from there to static/sounds/intro
 
   fly    the disc going once around the name while the vine grows behind it
@@ -10,8 +10,8 @@ The three sounds of the entry animation (src/Experience/Intro).
 
 There are three takes on them:
 
-  A  only recordings: the frisbee and the beach ball the minigames use
-  B  the same, quieter, under a few soft kalimba notes (the one in use)
+  A  only recordings: the frisbee and the beach ball the minigames use (the one in use)
+  B  the same, quieter, under a few soft kalimba notes
   C  a toy: a gliding tone, wood block and notes, no air at all
 
 Filtered noise was tried first and sounded like wind. Here air is only ever the
@@ -30,7 +30,7 @@ from scipy.io import wavfile
 
 SR = 48000
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'audio-source', 'sfx')
-TAKE = sys.argv[1].upper() if len(sys.argv) > 1 else 'B'
+TAKE = sys.argv[1].upper() if len(sys.argv) > 1 else 'A'
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'intro')
 FLY_FROM, FLY_TO = 0.30, 1.72
 INBOUND = 0.50
