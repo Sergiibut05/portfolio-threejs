@@ -175,6 +175,33 @@ function scatterLeaves(spec, rand, density) {
     return out
 }
 
+/**
+ * Loose curls: a few of the crown's strokes become one-line spirals (cells
+ * 24-29 of the atlas), a touch bigger and lifted off the surface so the
+ * strokes around them do not bury the line. Scattered: never on the underside,
+ * and apart from each other, so they read as an accent and not as a pattern.
+ * `rnd` >= 1 is what tells the shader (PictorialTrees).
+ */
+function addCurls(leaves, count, seed) {
+    const rand = rng(seed)
+    const picked = []
+    const rim = leaves.filter((l) => l.centro > 0.8 && l.alto > 0.25 && l.n[1] > -0.25)
+    if (!rim.length) return
+    const reach = Math.max(...rim.map((l) => Math.hypot(...l.p.map((v, k) => v - rim[0].p[k]))))
+    for (let tries = 0; picked.length < count && tries < count * 40; tries++) {
+        const l = rim[Math.floor(rand() * rim.length)]
+        const apart = reach * 0.42 * (1 - tries / (count * 40))
+        if (picked.some((o) => Math.hypot(...o.p.map((v, k) => v - l.p[k])) < apart)) continue
+        picked.push(l)
+    }
+    for (const l of picked) {
+        const nl = Math.hypot(...l.n)
+        l.rnd = 1 + l.rnd * 0.999
+        l.size *= CURL_SCALE
+        l.p = l.p.map((v, k) => v + l.n[k] / nl * l.size * CURL_LIFT)
+    }
+}
+
 function scatterFruit(spec, rand) {
     const out = []
     if (!spec.fruit) return out
@@ -323,6 +350,11 @@ const TREE_HEIGHT_KEEP = 0.3
  * island, and the brushwork reads at the same scale on screen.
  */
 const LEAF_COUNT_EXP = 1
+/** Loose curls (see addCurls): per plant, their size against the strokes', and
+ *  how far they stand off the crown (in card sizes). */
+const CURLS = { tree: 6, bush: 1 }
+const CURL_SCALE = 0.9
+const CURL_LIFT = 0.18
 
 /** n round clumps of radii r on a circle of radius R at height y. */
 const ring = (R, y, r, n, a0) => Array.from({ length: n }, (_, i) => {
@@ -447,11 +479,13 @@ export function buildShape(name, seed, lod) {
         z0 = Math.min(z0, b.c[2] - h); z1 = Math.max(z1, b.c[2] + h)
         y0 = Math.min(y0, b.c[1] - (b.type === 'cone' ? 0 : dy)); y1 = Math.max(y1, b.c[1] + dy)
     }
+    const leaves = scatterLeaves(spec, rand, lod.density * size ** LEAF_COUNT_EXP)
+    addCurls(leaves, CURLS[spec.kind], seed * 31 + 5)
     return {
         name,
         kind: spec.kind,
         crown: { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, y0, y1 },
-        leaves: scatterLeaves(spec, rand, lod.density * size ** LEAF_COUNT_EXP),
+        leaves,
         fruit: scatterFruit(spec, rand),
         trunk: buildTrunk(spec, rand, lod),
         proxy: spec.blobs.map((b) => ({ type: b.type, c: b.c, r: b.r, rotY: b.rotY ?? 0 })),

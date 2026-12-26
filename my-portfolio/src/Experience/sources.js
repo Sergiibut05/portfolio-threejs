@@ -532,11 +532,12 @@ const allSources = [
     },
 
     // ─── Leaf brush strokes (PictorialTrees) ─────────────────────
-    // 24 brush strokes (6×4) from arbol_pictorico.blend; coverage only.
+    // 24 brush strokes from arbol_pictorico.blend plus a top row of 6 curls
+    // (tools/leaf-curls.py): 6×5, coverage only.
     {
         name: 'treeLeafAtlas',
         type: 'texture',
-        path: '/texture/foliage/hojas-pinceladas.png',
+        path: '/texture/foliage/hojas-pinceladas-ovillos.png',
         modifier: (texture) => {
             texture.colorSpace = THREE.NoColorSpace
             texture.wrapS = THREE.ClampToEdgeWrapping

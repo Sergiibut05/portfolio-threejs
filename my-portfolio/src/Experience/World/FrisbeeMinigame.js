@@ -220,6 +220,8 @@ export default class FrisbeeMinigame {
         renderer.setIrisTransitionEnabled(true)
         renderer.setIrisTransitionSize(0.0)
 
+        this.setWorldFlattened(true) // already so when a session's pan came first
+
         // Place dog + frisbee + target while the iris is closed…
         this._placeThrowSubjects(character)
 
@@ -615,15 +617,25 @@ export default class FrisbeeMinigame {
         cam.instance.lookAt(lookTarget)
     }
 
+    /**
+     * The planet bend, at R = 60 m, sinks a target 30-40 m away (and the arrow
+     * over it) 8-13 m under the horizon: from the entry pan to the exit the
+     * world is flattened to an effective R of ~240 m. The switch is instant,
+     * so call this only behind the closed iris.
+     */
+    setWorldFlattened(on) {
+        this._flattened = on
+        setCurveFlatten(on ? MINIGAME_FLATTEN : 0)
+    }
+
     // ─── Per-frame ───────────────────────────────────────────────────────
 
     update() {
-        // The planet bend, at R = 60 m, sinks a target 30-40 m away (and the
-        // arrow over it) 8-13 m under the horizon: while the minigame runs the
-        // world unbends to an effective R of ~240 m.
-        // (From the entry pan to the exit.)
-        const inGame = this.state !== 'idle' || this.experience.world?.frisbeeSession?.active
-        setCurveFlatten(inGame ? MINIGAME_FLATTEN : 0)
+        // Net for an exit with no iris of its own (leaving during the entry
+        // pan): the bend is back as soon as nothing is running.
+        if (this._flattened && this.state === 'idle' && !this.experience.world?.frisbeeSession?.active) {
+            this.setWorldFlattened(false)
+        }
 
         // Frozen while the help/tutorial modal is open mid-session.
         if (this._paused) return
@@ -1092,6 +1104,7 @@ export default class FrisbeeMinigame {
             (v) => renderer.setIrisTransitionSize(v)
         )
 
+        this.setWorldFlattened(false)
         this.dog.detachFrisbee()
 
         const character = this.experience.world.character

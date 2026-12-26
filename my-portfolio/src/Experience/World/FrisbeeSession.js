@@ -328,6 +328,7 @@ export default class FrisbeeSession {
         // (and later the aim) line up. Behind the closed iris, along with the
         // camera move. Also stands the dog up and moves it out of the way.
         this._placeAtThrowMark(character, dog)
+        this.minigame.setWorldFlattened(true)
 
         camera.primeEntryPan?.()
 

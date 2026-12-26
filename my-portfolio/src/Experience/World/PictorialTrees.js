@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import {
     Fn, attribute, uniform, vec2, vec3, float, floor, mod, texture, smoothstep, dot, clamp, mix, max,
     normalize, cameraViewMatrix, cameraPosition, positionGeometry, positionLocal, positionWorld, normalLocal,
-    screenUV, screenSize, mx_noise_float, step, sin, cos, color, fract,
+    screenUV, screenSize, mx_noise_float, step, sin, cos, fract,
 } from 'three/tsl'
 import { screenCoordinate } from 'three/tsl'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -91,7 +91,28 @@ const YAW_NUDGES = [
 ]
 const yawNudge = (x, z) => YAW_NUDGES.find(([nx, nz]) => Math.abs(nx - x) < 0.3 && Math.abs(nz - z) < 0.3)?.[2] ?? 0
 const FRUIT_COLORS = ['#e8463c', '#f05a3a', '#d93a3f']
-const BARK = ['#4f3828', '#73523a', '#9c7655', '#d2ab80']
+// Bark: four flat tones, groove to ridge. Narrow on purpose -- the sun already
+// darkens the far side, and with a near-black groove tone (the blend's, and
+// the first version's #4f3828) the trunk was cut into hard dark patches.
+const BARKS = {
+    marron:  ['#7d5b43', '#8d6a4e', '#a37f5e', '#bf9a75'],
+    canela:  ['#96573c', '#a86748', '#bd7c59', '#d39a75'], // reddish pine
+    gris:    ['#7e736a', '#8e8379', '#a2978b', '#bbb0a2'],
+    abedul:  ['#b3a48f', '#c6b8a3', '#d8ccb8', '#e8dfce'], // pale birch
+    ciruela: ['#85595c', '#966a6c', '#ad8180', '#c69e98'], // the hearts
+}
+const BARK_NAMES = Object.keys(BARKS)
+// Which crowns may stand on another bark than the brown: ramp → [bark, chance]
+// (about one tree in five).
+const BARK_BY_RAMP = {
+    rosa: ['ciruela', 1], dorado: ['abedul', 0.6], lima: ['abedul', 0.3],
+    pino: ['canela', 0.5], ambar: ['canela', 0.25], rojo: ['gris', 0.35], oliva: ['gris', 0.35],
+}
+/** The bark row of one tree, by its crown's ramp and a random. */
+function pickBark(ramp, r) {
+    const [bark, chance] = BARK_BY_RAMP[ramp] ?? ['marron', 0]
+    return BARK_NAMES.indexOf(r < chance ? bark : 'marron')
+}
 
 function pickWeighted(list, r) {
     const total = list.reduce((a, e) => a + e[2], 0)
@@ -144,6 +165,18 @@ function buildRampTexture() {
     return t
 }
 
+/** One row per bark, its four tones side by side (nearest: they are flat). */
+function buildBarkTexture() {
+    const data = new Uint8Array(BARK_NAMES.flatMap((name) => BARKS[name].flatMap((hex) => {
+        const v = parseInt(hex.slice(1), 16)
+        return [v >> 16, (v >> 8) & 255, v & 255, 255]
+    })))
+    const t = new THREE.DataTexture(data, 4, BARK_NAMES.length)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.needsUpdate = true
+    return t
+}
+
 export default class PictorialTrees {
     /**
      * @param {object} o
@@ -162,6 +195,7 @@ export default class PictorialTrees {
         this.uniforms = {
             time: uniform(0),
             sunGain: uniform(0.42),   // how much facing the sun moves a leaf along its ramp
+            curlLight: uniform(0.3),  // the loose curls: how much further up the ramp they sit
             leafGain: uniform(1.3),   // albedo scale after the ramp (Lambert takes ~1/π of it back)
             windStrength: uniform(0.03),
             shadowOffset: uniform(1.4),
@@ -236,7 +270,7 @@ export default class PictorialTrees {
             c = {
                 key,
                 leaves: { center: [], data: [], n: [], roll: [] },  // roll: roll, ramp row, tone, alto
-                trunk: { pos: [], nor: [], hebra: [], idx: [] },
+                trunk: { pos: [], nor: [], hebra: [], idx: [] },    // hebra: strand random, bark row
                 proxies: [],
                 min: new THREE.Vector3(Infinity, Infinity, Infinity),
                 max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
@@ -281,7 +315,8 @@ export default class PictorialTrees {
                 const nx = T.nor[i], ny = T.nor[i + 1], nz = T.nor[i + 2]
                 G.nor.push(nx * cs + nz * sn, ny, -nx * sn + nz * cs)
             }
-            for (const h of T.hebra) G.hebra.push(h)
+            const bark = pickBark(ramp, hash2(pos.x * 2.9, pos.z * 1.7))
+            for (const h of T.hebra) G.hebra.push(h, bark)
             for (const i of T.idx) G.idx.push(base + i)
         }
 
@@ -374,7 +409,9 @@ export default class PictorialTrees {
         this.rampTexture = rampTex
 
         // ── Leaves ──
-        const data = attribute('iData', 'vec4')     // rnd, centro, abajo, size
+        const data = attribute('iData', 'vec4')     // rnd (>= 1: a loose curl), centro, abajo, size
+        const curl = step(1, data.x)
+        const rnd = data.x.sub(curl)
         const roll = attribute('iRoll', 'vec4')     // roll, ramp row, tree tone, alto (crown 0 bottom → 1 top)
         const center = attribute('iCenter', 'vec3')
         const nrad = attribute('iN', 'vec3')
@@ -406,7 +443,7 @@ export default class PictorialTrees {
         const light = clamp(dot(normalize(nrad), propSunDirection).mul(U.sunGain).add(0.5), 0, 1)
         const f = light.mul(data.y.mul(0.25).add(0.75))
             .mul(float(1).sub(data.z).mul(0.2).add(0.8))
-            .add(data.x.sub(0.5).mul(0.1))
+            .add(rnd.sub(0.5).mul(0.1))
             .add(roll.z.sub(0.5).mul(0.12))
         // Crown-scale volume on top: the whole crown darkens toward its
         // underside and cools (blue-green, never black), and the top catches
@@ -414,7 +451,9 @@ export default class PictorialTrees {
         // clump; this is the big light/dark split of the old blob trees that
         // made a crown read as one mass from afar.
         const alto = roll.w
-        const ff = f.sub(float(1).sub(alto).mul(U.crownShade.mul(0.25)))
+        // A curl is a line of light: its own crown's ramp, further up, or it
+        // would be lost on strokes of its same colour.
+        const ff = f.sub(float(1).sub(alto).mul(U.crownShade.mul(0.25))).add(curl.mul(U.curlLight))
         const ramp = texture(rampTex, vec2(clamp(ff, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).rgb
         const under = smoothstep(0.55, 0.0, alto).mul(U.crownShade)
         const shade = mix(vec3(1), vec3(0.7, 0.8, 0.93), under)
@@ -425,11 +464,11 @@ export default class PictorialTrees {
         const tint = vec3(1).add(vec3(0.07, 0.025, -0.08).mul(tw)).mul(fract(roll.z.mul(7.31)).sub(0.5).mul(0.12).add(1))
         m.colorNode = ramp.mul(shade).mul(lift).mul(tint).mul(U.leafGain).mul(dayNightLitTint)
 
-        // Alpha: one of 24 brush strokes (6×4 atlas), picked by the leaf's random.
-        // (The blend's atlas had 36; its spirals and clipped strokes are out.)
-        const cell = floor(data.x.mul(24))
+        // Alpha: one of the 24 brush strokes, picked by the leaf's random, or
+        // for the loose curls one of the 6 of the top row (6×5 atlas).
+        const cell = mix(floor(rnd.mul(24)), floor(rnd.mul(6)).add(24), curl)
         const leafUv = positionGeometry.xy.add(0.5)
-        const auv = vec2(leafUv.x.add(mod(cell, 6)).div(6), leafUv.y.add(floor(cell.div(6))).div(4))
+        const auv = vec2(leafUv.x.add(mod(cell, 6)).div(6), leafUv.y.add(floor(cell.div(6))).div(5))
         const stroke = smoothstep(0.4, 0.6, texture(atlas, auv).r)
         // See-through: a round window on the character, cut only in the
         // leaves standing in front of him. Whole crown in front -> its strokes
@@ -443,7 +482,7 @@ export default class PictorialTrees {
         // way, so the trees are left alone.
         const toChar = screenUV.sub(U.seeCenter).mul(vec2(screenSize.x.div(screenSize.y), 1))
         const rim = toChar.length().div(U.seeRadius.mul(U.seeAmount.mul(0.35).add(0.65)))
-            .add(data.x.sub(0.5).mul(0.16))
+            .add(rnd.sub(0.5).mul(0.16))
         const inFront = smoothstep(0.25, 1.05, U.seeDepth.sub(dot(center.sub(cameraPosition), U.seeForward)))
         const cut = float(1).sub(smoothstep(0.7, 1.0, rim)).mul(inFront).mul(U.seeAmount)
         const px = floor(screenCoordinate.xy)
@@ -461,16 +500,18 @@ export default class PictorialTrees {
         }
         this.leafMaterial = m
 
-        // ── Bark: the blend's Corteza ramp on noise, lit like everything else ──
+        // ── Bark: four flat tones on noise (BARKS), lit like everything else ──
         const b = new THREE.MeshLambertNodeMaterial()
         b.name = 'PictorialBark'
         // positionGeometry, not positionLocal: CurvedWorld lowers positionLocal
         // by the drop around the PLAYER, and that varying reaches the fragment
         // stage, so the noise slid up and down the trunk as they walked.
+        const hebra = attribute('hebra', 'vec2')    // strand random, bark row
         const n = mx_noise_float(positionGeometry.mul(vec3(9, 1.5, 9))).mul(0.5).add(0.5)
-        const bf = n.sub(0.5).mul(0.8).add(0.62).add(attribute('hebra', 'float').sub(0.5).mul(0.12))
-        let bc = color(BARK[0])
-        ;[0.4, 0.62, 0.86].forEach((p, i) => { bc = mix(bc, color(BARK[i + 1]), step(p, bf)) })
+        const bf = n.sub(0.5).mul(0.8).add(0.62).add(hebra.x.sub(0.5).mul(0.12))
+        const tono = step(0.4, bf).add(step(0.62, bf)).add(step(0.86, bf))
+        this.barkTexture = buildBarkTexture()
+        const bc = texture(this.barkTexture, vec2(tono.add(0.5).div(4), hebra.y.add(0.5).div(BARK_NAMES.length))).level(0).rgb
         b.colorNode = bc.mul(1.35).mul(dayNightLitTint)
         applyDefaultLighting(b)
         // GTAO reads the gaps between the braided strands as deep creases and
@@ -545,7 +586,7 @@ export default class PictorialTrees {
                 const g = new THREE.BufferGeometry()
                 g.setAttribute('position', new THREE.Float32BufferAttribute(c.trunk.pos, 3))
                 g.setAttribute('normal', new THREE.Float32BufferAttribute(c.trunk.nor, 3))
-                g.setAttribute('hebra', new THREE.Float32BufferAttribute(c.trunk.hebra, 1))
+                g.setAttribute('hebra', new THREE.Float32BufferAttribute(c.trunk.hebra, 2))
                 g.setIndex(c.trunk.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(c.trunk.idx, 1) : new THREE.Uint16BufferAttribute(c.trunk.idx, 1))
                 g.boundingSphere = sphere.clone()
                 const mesh = new THREE.Mesh(g, this.barkMaterial)
@@ -687,6 +728,7 @@ export default class PictorialTrees {
         const U = this.uniforms
         f.add(U.sunGain, 'value', 0, 1, 0.01).name('Luz en la rampa')
         f.add(U.leafGain, 'value', 0.5, 1.6, 0.01).name('Brillo hojas')
+        f.add(U.curlLight, 'value', 0, 0.6, 0.01).name('Ovillos: claridad')
         f.add(U.windStrength, 'value', 0, 0.1, 0.001).name('Viento')
         f.add(U.shadowOffset, 'value', 0, 2, 0.01).name('Desfase sombra')
         f.add(U.crownShade, 'value', 0, 1.5, 0.01).name('Volumen de copa')
@@ -703,5 +745,6 @@ export default class PictorialTrees {
         this.fruitMaterial.dispose()
         this.proxyMaterial.dispose()
         this.rampTexture.dispose()
+        this.barkTexture.dispose()
     }
 }
