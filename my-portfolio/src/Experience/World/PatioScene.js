@@ -45,6 +45,14 @@ import { chunkedInBackground } from '../Utils/Scheduler.js'
 // would overwrite. Tunable live under "Palmeras" in the debug GUI.
 const PALM_Y_OFFSET = 0.12
 
+// Walls that Collaiders.glb is missing, as boxes from one point to another
+// (x, z), with the height and thickness of the ones it has. They live here and
+// not in the GLB so that a re-export does not lose them.
+const EXTRA_WALLS = [
+    // East bank, south of the bridge: from its railing to the fence.
+    { from: [-33.4, 5.25], to: [-31.96, 6.95], y: 0.17, height: 5.03, thick: 0.36 }
+]
+
 export default class PatioScene {
     constructor() {
         this.experience = new Experience()
@@ -625,6 +633,13 @@ export default class PatioScene {
         root.traverse((child) => {
             if (child.isMesh && child.geometry) meshes.push(child)
         })
+        for (const { from: [x0, z0], to: [x1, z1], y, height, thick } of EXTRA_WALLS) {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(x1 - x0, z1 - z0), height, thick))
+            wall.name = `ExtraWall:${meshes.length}`
+            wall.position.set((x0 + x1) / 2, y, (z0 + z1) / 2)
+            wall.rotation.y = Math.atan2(z0 - z1, x1 - x0)
+            meshes.push(wall)
+        }
 
         // Time-budgeted background scheduler (4 ms per setTimeout tick).
         // Unlike rAF-based chunking, this does NOT compete with the render
