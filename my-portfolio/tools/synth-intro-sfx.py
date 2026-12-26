@@ -1,152 +1,199 @@
 """
-The three sounds of the entry animation (src/Experience/Intro), synthesised.
+The three sounds of the entry animation (src/Experience/Intro).
 
-    python3 tools/synth-intro-sfx.py        # numpy + scipy; writes audio-source/sfx/intro/*.wav
-    node tools/transcode-sfx.mjs            # and from there to static/sounds/intro
+    python3 tools/synth-intro-sfx.py [A|B|C] [folder]   # numpy + scipy; B into audio-source/sfx/intro
+    node tools/transcode-sfx.mjs                        # and from there to static/sounds/intro
 
-  fly    the disc going once around the name: mostly air, a breath of a
-         whistle in it, fluttering with the spin and panned with the picture
-  catch  the same whistle coming in, and the dog's jaws closing on it 0.5 s
-         later; then the vine's leaves shivering
-  throw  a swell while the disc grows to fill the screen, and a soft airy
-         opening as the rings run out
+  fly    the disc going once around the name while the vine grows behind it
+  catch  the disc coming in, and the dog's jaws closing on it 0.5 s later
+  throw  the disc leaving for the camera, and the world opening behind it
+
+There are three takes on them:
+
+  A  only recordings: the frisbee and the beach ball the minigames use
+  B  the same, quieter, under a few soft kalimba notes (the one in use)
+  C  a toy: a gliding tone, wood block and notes, no air at all
+
+Filtered noise was tried first and sounded like wind. Here air is only ever the
+real throw (freesby/throw.wav), a tenth of a second at a time, with silence
+between. The notes are F# major pentatonic, the key of the score jingles
+(freesby/good.wav), so the intro belongs with the rest.
 
 The times are introScene.js's own. If they change there, change them here.
 """
 import os
+import sys
+import warnings
 import numpy as np
-from scipy.signal import butter, sosfilt, sosfiltfilt, fftconvolve
+from scipy.signal import butter, sosfilt, fftconvolve
 from scipy.io import wavfile
 
 SR = 48000
-OUT = os.path.join(os.path.dirname(__file__), '..', 'audio-source', 'sfx', 'intro')
-FLY_FROM, FLY_TO, OUT_OF_FRAME = 0.30, 1.72, 0.34
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'audio-source', 'sfx')
+TAKE = sys.argv[1].upper() if len(sys.argv) > 1 else 'B'
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'intro')
+FLY_FROM, FLY_TO = 0.30, 1.72
 INBOUND = 0.50
 COVERED, OPENED = 0.46, 1.14
-rng = np.random.default_rng(11)
 TAU = 2 * np.pi
+# F# pentatonic, from the C# a fourth under the middle one.
+CS5, DS5, FS5, GS5, AS5, CS6, DS6, FS6 = (440 * 2 ** (n / 12) for n in (4, 6, 9, 11, 13, 16, 18, 21))
+rng = np.random.default_rng(11)
 
 
-def time(seconds): return np.arange(int(seconds * SR)) / SR
+def seconds(s): return np.arange(int(s * SR)) / SR
 def smooth(a, b, x):
     x = np.clip((x - a) / (b - a), 0, 1)
     return x * x * (3 - 2 * x)
-def band(x, lo, hi, order=2): return sosfiltfilt(butter(order, [lo, hi], 'band', fs=SR, output='sos'), x)
-def low(x, f, order=2): return sosfilt(butter(order, f, 'low', fs=SR, output='sos'), x)
-def high(x, f, order=2): return sosfilt(butter(order, f, 'high', fs=SR, output='sos'), x)
+def low(x, f, order=2): return sosfilt(butter(order, f, 'low', fs=SR, output='sos'), x, axis=0)
+def high(x, f, order=2): return sosfilt(butter(order, f, 'high', fs=SR, output='sos'), x, axis=0)
 def db(x): return 10 ** (x / 20)
 
 
-def air_at(freq, width, n):
-    """Noise in a narrow band that follows `freq`: slow noise, moved up to it."""
-    a, b = (low(rng.standard_normal(n), width, 3) for _ in range(2))
-    phase = TAU * np.cumsum(freq) / SR
-    x = a * np.cos(phase) + b * np.sin(phase)
-    return x / np.sqrt(np.mean(x ** 2))
+def recording(name):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        rate, x = wavfile.read(os.path.join(HERE, name))
+    x = x.astype(float) / 32768
+    x = x.mean(1) if x.ndim > 1 else x
+    return x / np.abs(x).max(), rate
 
 
-def whistle(freq, spin):
-    """A thrown disc. Air first; the tone only gives it a pitch to follow."""
-    n = len(freq)
-    t = np.arange(n) / SR
-    flutter = 0.5 + 0.5 * np.sin(TAU * np.cumsum(spin) / SR)
-    tone = np.sin(TAU * np.cumsum(freq * (1 + 0.006 * np.sin(TAU * 5.3 * t))) / SR)
-    breath = air_at(freq, 90, n)
-    body = air_at(freq * 0.42, 260, n)          # the whoosh under it
-    hiss = air_at(freq * 2.6, 900, n)
-    return (tone * 0.14 + breath * 0.17) * (0.62 + 0.38 * flutter) \
-        + body * 0.17 * (0.45 + 0.55 * flutter) + hiss * 0.022
+class Track:
+    def __init__(self, length):
+        self.x = np.zeros((int(length * SR), 2))
 
+    def add(self, mono, at, gain, pan=0.0):
+        """`pan` -1..1, equal power; a pair moves from one side to the other."""
+        i = int(round(at * SR))
+        mono = mono[max(0, -i): len(self.x) - i]
+        i = max(i, 0)
+        p = np.linspace(*pan, len(mono)) if isinstance(pan, tuple) else np.full(len(mono), pan)
+        a = (p + 1) * np.pi / 4
+        self.x[i:i + len(mono)] += np.stack([mono * np.cos(a), mono * np.sin(a)], 1) * gain * 2 ** .5
 
-def pan(x, p):
-    """Equal power, p = -1..1."""
-    a = (np.clip(p, -1, 1) + 1) * np.pi / 4
-    return np.stack([x * np.cos(a), x * np.sin(a)], 1)
+    def fwip(self, peak, gain, pan, pitch=1.0, dark=5200):
+        """The real disc going by, loudest at `peak`."""
+        x, rate = recording('freesby/throw.wav')
+        x = x[: int(0.30 * rate)]
+        step = rate / SR * pitch
+        x = np.interp(np.arange(0, len(x) - 1, step), np.arange(len(x)), x)
+        t = np.arange(len(x)) / len(x)
+        x = high(low(x * smooth(0, .04, t) * (1 - smooth(.62, 1, t)), dark), 180)
+        self.add(x, peak - 0.066 / pitch, gain, pan)
 
+    def note(self, freq, at, gain, pan=0.0, ring=0.30):
+        """A kalimba, near enough: a soft thumb, a tine, and its one high partial."""
+        t = seconds(ring * 5)
+        x = np.sin(TAU * freq * t) * np.exp(-t / ring)
+        x += .20 * np.sin(TAU * freq * 2 * t) * np.exp(-t / (ring * .45))
+        x += .09 * np.sin(TAU * freq * 5.4 * t) * np.exp(-t / .022)
+        x += .16 * np.sin(TAU * 230 * t) * np.exp(-t / .014)
+        x *= (1 - np.exp(-t / .0022)) * (1 - smooth(ring * 4, ring * 5, t))
+        self.add(x, at, gain, pan)
 
-def room(x, seconds=0.34, wet=0.16):
-    """A small soft room, so the three sit in the same place."""
-    t = time(seconds)
-    ir = np.stack([low(rng.standard_normal(len(t)), 3600) * np.exp(-t * 6.9 / seconds) for _ in range(2)], 1)
-    ir[: int(0.007 * SR)] = 0
-    ir /= np.sqrt(np.sum(ir ** 2, 0))
-    x = np.vstack([x, np.zeros((len(t), 2))])
-    return x + wet * np.stack([fftconvolve(x[:, c], ir[:, c])[: len(x)] for c in range(2)], 1)
+    def clack(self, at, gain, wood):
+        """The jaws. The beach ball's own knock, sped up until it is small;
+        `wood` adds a damped hollow tone, which is what makes it a clack."""
+        x, rate = recording('beach/ball-sound.wav')
+        x = x[: int(0.30 * rate)]
+        x = np.interp(np.arange(0, len(x) - 1, rate / SR * 1.55), np.arange(len(x)), x)
+        x = x * (1 - smooth(.10, .19, np.arange(len(x)) / SR))
+        hit = np.argmax(np.abs(x) > .25)
+        x = low(x, 5200)
+        if wood < 1.5:
+            self.add(x, at - hit / SR, gain * .85, .08)
+        t = seconds(.2)
+        y = sum(a * np.sin(TAU * f * t) * np.exp(-t / d) for f, a, d in
+                ((590, 1, .026), (1190, .55, .016), (1960, .20, .009), (180, .7, .030)))
+        self.add(low(y * (1 - np.exp(-t / .0008)), 5200), at, gain * wood * .5, .08)
 
+    def glide(self, at, length, freq, gain, pan):
+        """A slide whistle, played very softly. `freq` of 0..1."""
+        t = seconds(length)
+        k = t / length
+        f = freq(k) * (1 + .009 * np.sin(TAU * 6.2 * t) * smooth(.15, .5, k))
+        phase = TAU * np.cumsum(f) / SR
+        x = np.sin(phase) + .10 * np.sin(2 * phase) + .05 * np.sin(3 * phase)
+        self.add(x * smooth(0, .16, k) * (1 - smooth(.72, 1, k)), at, gain, pan)
 
-def save(name, x, peak):
-    n = int(0.03 * SR)
-    x[-n:] *= np.linspace(1, 0, n)[:, None]
-    x = x / np.max(np.abs(x)) * db(peak)
-    os.makedirs(OUT, exist_ok=True)
-    wavfile.write(os.path.join(OUT, f'{name}.wav'), SR, (x * 32767).astype(np.int16))
-    print(f'{name}: {len(x) / SR:.2f} s, pico {peak} dB, RMS {20 * np.log10(np.sqrt(np.mean(x ** 2))):.1f} dB')
+    def save(self, name, loud, wet=.13):
+        """`loud`: RMS of its loudest 0.4 s, in dB."""
+        x = self.x
+        t = seconds(.38)
+        ir = np.stack([low(rng.standard_normal(len(t)), 3000) * np.exp(-t * 18) for _ in range(2)], 1)
+        ir[: int(.009 * SR)] = 0
+        ir /= np.sqrt(np.sum(ir ** 2, 0))
+        x = np.vstack([x, np.zeros_like(ir)])
+        x = x + wet * np.stack([fftconvolve(x[:, c], ir[:, c])[: len(x)] for c in range(2)], 1)
+        x = high(x, 45)
+        n = int(.05 * SR)
+        x[-n:] *= (1 - smooth(0, 1, np.linspace(0, 1, n)))[:, None]
+        x[:48] *= np.linspace(0, 1, 48)[:, None]
+        power = np.cumsum(np.sum(x ** 2, 1))
+        w = int(.4 * SR)
+        x *= db(loud) / np.sqrt(np.max(power[w:] - power[:-w]) / w)
+        # Rounds off what little goes over, instead of clipping it.
+        over = .5
+        a = np.abs(x)
+        x = np.where(a > over, np.sign(x) * (over + (1 - over) * np.tanh((a - over) / (1 - over))), x)
+        os.makedirs(OUT, exist_ok=True)
+        wavfile.write(os.path.join(OUT, f'{name}.wav'), SR, np.round(x * 32767).astype(np.int16))
+        print(f'{TAKE} {name}: {len(x) / SR:.2f} s, pico {20 * np.log10(np.abs(x).max()):.1f} dB, '
+              f'RMS {20 * np.log10(np.sqrt(np.mean(x ** 2))):.1f} dB, continua {np.abs(x.mean(0)).max():.5f}')
 
 
 def fly():
-    t = time(FLY_TO + OUT_OF_FRAME + 0.12)
-    k = np.clip((t - FLY_FROM) / (FLY_TO - FLY_FROM), 0, 1)
-    k = np.clip(k + 0.05 * np.sin(k * TAU), 0, 1)
-    angle = np.pi - 0.34 + k * TAU * 1.07
-    x = np.where(t < FLY_FROM, -1.3 + 0.35 * t / FLY_FROM, np.cos(angle))
-    # Rises coming towards the middle, falls going away; higher over the top.
-    freq = 1130 + 150 * -np.sin(angle) * smooth(0.1, 0.5, t) + 90 * np.sin(angle * 2)
-    freq = freq - 190 * smooth(FLY_TO - 0.1, FLY_TO + OUT_OF_FRAME, t)
-    level = smooth(0, 0.34, t) * (1 - smooth(FLY_TO - 0.12, FLY_TO + OUT_OF_FRAME, t))
-    level = level * (0.82 + 0.18 * -np.sin(angle))
-    save('fly', room(pan(low(whistle(freq, 11 + 1.5 * k) * level, 5200), x * 0.55)), -7)
+    s = Track(FLY_TO + .55)
+    # In from the left; across the front, right to left; and off to the left.
+    if TAKE != 'C':
+        air = 1.0 if TAKE == 'A' else .85
+        s.fwip(FLY_FROM + .02, .55 * air, (-.7, -.4), .92)
+        s.fwip(1.33, 1.0 * air, (.45, -.25), 1.0)
+        s.fwip(1.88, .50 * air, (-.4, -.8), .84)
+    if TAKE == 'B':
+        # One note per leafful of vine, going around with it and climbing.
+        for i, f in enumerate((CS5, DS5, FS5, GS5, AS5, CS6)):
+            k = i / 5
+            s.note(f, .42 + 1.22 * k, .30 + .10 * k, -.5 * np.cos(k * TAU), .26)
+    if TAKE == 'C':
+        s.glide(.22, 1.72, lambda k: 500 * 2 ** (.62 * smooth(0, .8, k) + .10 * np.sin(k * TAU * 1.5)), .30, (-.5, .3))
+        for i, f in enumerate((FS5, AS5, CS6, FS6)):
+            s.note(f, .52 + .37 * i, .34, (-.4, .1, .4, 0)[i], .16)
+    s.save('fly', {'A': -24, 'B': -21.5, 'C': -22.5}[TAKE])
 
 
 def catch():
-    t = time(INBOUND + 0.62)
-    u = t - INBOUND
-    # In: fast, from the right, rising until it is cut dead by the jaws.
-    k = np.clip(t / INBOUND, 0, 1)
-    level = k ** 1.7 * (1 - smooth(-0.012, 0.006, u))
-    out = pan(low(whistle(980 + 420 * k ** 1.4, np.full(len(t), 13.0)) * level, 5200), 0.75 - 0.6 * k) * 0.72
-
-    def knock(at, gain, pitch, bright):
-        """Something small, hard and hollow, with the edge taken off."""
-        v = np.maximum(u - at, 0)
-        on = (u >= at) * (1 - np.exp(-v / 0.0007))
-        x = np.zeros(len(t))
-        for f, a, decay in ((560, 1.0, .030), (1130, .62, .021), (1870, .30 * bright, .012), (2960, .13 * bright, .007)):
-            x += a * np.sin(TAU * f * pitch * v) * np.exp(-v / decay)
-        x += 0.75 * np.sin(TAU * (128 + 70 * np.exp(-v / 0.012)) * v) * np.exp(-v / 0.038)
-        x += band(rng.standard_normal(len(t)), 1400, 5200) * np.exp(-v / 0.0035) * 0.30 * bright
-        return x * on * gain
-    clack = knock(-0.021, 0.30, 1.28, 0.7) + knock(0, 1.0, 1.0, 1.0)
-    out += pan(low(clack, 6500), np.full(len(t), 0.10)) * 0.95
-
-    # Leaves: a few dozen tiny brushes, not one hiss.
-    rustle = np.zeros(len(t))
-    for _ in range(46):
-        at = INBOUND + 0.03 + rng.gamma(1.7, 0.075)
-        v = np.maximum(t - at, 0)
-        rustle += (t >= at) * (v / 0.004) * np.exp(1 - v / 0.004) * rng.uniform(.3, 1) * np.exp(-(at - INBOUND) * 5)
-    leaves = [band(rng.standard_normal(len(t)), 2600, 7600) * rustle for _ in range(2)]
-    out += np.stack(leaves, 1) * 0.030
-    save('catch', room(out, wet=0.15), -4)
+    s = Track(INBOUND + (.45 if TAKE == 'A' else .95))
+    if TAKE != 'C':
+        s.fwip(INBOUND - .17, .42 if TAKE == 'A' else .40, (.7, .15), 1.08)
+    else:
+        s.glide(.14, .35, lambda k: 620 + 420 * k ** 1.5, .16, (.6, .1))
+    s.clack(INBOUND, 1.0, {'A': .45, 'B': .8, 'C': 1.6}[TAKE])
+    if TAKE != 'A':
+        s.note(FS5, INBOUND + .13, .24, -.1, .20)
+        s.note(CS6, INBOUND + .25, .27, .12, .30)
+    s.save('catch', {'A': -23, 'B': -22, 'C': -22.5}[TAKE])
 
 
 def throw():
-    t = time(OPENED + 0.55)
-    k = np.clip(t / COVERED, 0, 1)
-    swell = k ** 1.6 * (1 - smooth(COVERED - 0.03, COVERED + 0.24, t)) + 0.10 * np.exp(-((t - 0.03) / 0.03) ** 2)
-    swell = swell * smooth(0, 0.02, t)
-    n = len(t)
-    freq = 760 + 330 * k ** 1.5
-    out = pan(low(whistle(freq, 13 - 5 * k), 4200) * swell, 0.12 * (1 - k)) * 0.8
-    rush = air_at(210 + 300 * k ** 2, 170, n) * swell * 0.24
-    # It fills the screen: a soft push of air, no drum.
-    v = np.maximum(t - COVERED + 0.03, 0)
-    push = np.sin(TAU * (62 * v + 34 * 0.05 * (1 - np.exp(-v / 0.05)))) * (1 - np.exp(-v / 0.012)) * np.exp(-v / 0.12) * 0.42
-    # And opens: air spreading to both sides, getting lighter.
-    opening = smooth(COVERED - 0.04, COVERED + 0.22, t) * (1 - smooth(COVERED + 0.22, OPENED + 0.45, t))
-    q = np.clip((t - COVERED) / (OPENED - COVERED), 0, 1)
-    sides = [air_at(520 + 1500 * q, 420, n) * opening * 0.085 for _ in range(2)]
-    out += pan(rush + push, np.zeros(n)) + np.stack(sides, 1)
-    save('throw', room(out, 0.5, 0.2), -6)
+    s = Track(OPENED + .75)
+    if TAKE != 'C':
+        air = 1 if TAKE == 'A' else .9
+        s.fwip(.05, .85 * air, (.1, 0), .95)
+        s.fwip(COVERED - .02, 1.0 * air, 0, .62, 3200)     # the same disc, huge
+    if TAKE == 'C':
+        s.glide(.0, .50, lambda k: 330 * 2 ** (1.35 * k ** 1.4), .34, 0)
+    if TAKE != 'A':
+        # A warm chord coming up under it, then the notes letting the light in.
+        t = seconds(OPENED + .7)
+        swell = smooth(0, COVERED + .06, t) * (1 - smooth(COVERED + .1, OPENED + .68, t))
+        for f, p in ((FS5 / 4, 0), (FS5 / 2, -.35), (AS5 / 2, .35), (CS5, 0)):
+            tone = sum(np.sin(TAU * f * d * t + d) for d in (.9985, 1.0015)) * .5
+            s.add(tone * swell, 0, .075, p)
+        for i, f in enumerate((FS5, AS5, CS6, FS6)):
+            s.note(f, COVERED + .01 + .115 * i, .30 - .03 * i, (0, -.35, .35, 0)[i], .36)
+    s.save('throw', {'A': -23.5, 'B': -21.5, 'C': -21.5}[TAKE])
 
 
 fly()
