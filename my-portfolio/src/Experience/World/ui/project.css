@@ -121,7 +121,7 @@
     padding-right: 4px;
 }
 
-/* Hero: framed screenshot + overlaid flag. Subtle single shadow — anything
+/* Hero: framed screenshot. Subtle single shadow — anything
    heavier gets clipped by the scroll container and reads as a smudge. */
 .fz-proj-hero {
     position: relative;
@@ -181,14 +181,11 @@
 }
 
 .fz-proj-flag {
-    position: absolute;
-    top: 12px;
-    left: 12px;
+    display: inline-block;
+    margin: 16px 0 0 2px;
     padding: 6px 14px;
     border-radius: var(--fz-radius-pill);
-    background: rgba(255, 255, 255, 0.92);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    background: var(--fz-green-50);
     border: 1.5px solid var(--fz-green-200);
     font-family: var(--fz-font-title);
     font-size: 12px;
@@ -197,7 +194,13 @@
     text-transform: uppercase;
     color: var(--fz-green-500);
     line-height: 1;
-    box-shadow: 0 3px 10px rgba(39, 90, 70, 0.14);
+}
+
+/* The plaque on the stand is violet for this collection: so is this. */
+.fz-proj-flag--ai {
+    color: #6c4fb3;
+    background: #f5f0fd;
+    border-color: #d6c8f2;
 }
 
 .fz-proj-title {
@@ -205,7 +208,7 @@
     font-size: 30px;
     font-weight: 700;
     line-height: 1.15;
-    margin: 18px 0 5px;
+    margin: 10px 0 5px;
     color: var(--fz-ink);
 }
 
@@ -269,6 +272,38 @@
     font-weight: 600;
     line-height: 1.65;
     color: var(--fz-ink);
+}
+
+/* A project told in numbers instead of highlights. */
+.fz-proj-figures {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 0;
+}
+
+.fz-proj-figure {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 12px;
+    border-radius: 16px;
+    background: var(--fz-green-50);
+    border: 1.5px solid var(--fz-green-100);
+}
+
+.fz-proj-figure dd {
+    margin: 0;
+    font-family: var(--fz-font-title);
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.fz-proj-figure dt {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
 }
 
 /* Key terms pop without shouting: heavier weight + a touch darker */

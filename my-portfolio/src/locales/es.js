@@ -389,8 +389,11 @@ export default {
 
         project: {
             close: 'Cerrar',
-            badge: 'Proyecto',
             screenshot: 'Captura {n}',
+            figures: 'En cifras',
+            moreTitle: 'Más en GitHub',
+            moreText: 'El resto de mis repositorios, con el código a la vista',
+            moreLink: 'Abrir GitHub',
             highlights: 'Lo destacado',
             stack: 'Stack'
         },

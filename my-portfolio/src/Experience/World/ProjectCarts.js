@@ -1,11 +1,16 @@
 import * as THREE from 'three'
-import { texture, uv, vec3, vec4, uniform, mix } from 'three/tsl'
+import { dFdx, dFdy, float, floor, fract, mix, select, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import Experience from '../Experience.js'
+import i18n from '../Utils/i18n.js'
+import { t } from '../Utils/gameText.js'
 import { seatOwnsInteract } from './seated.js'
 import { blenderTransformToMatrix } from './scene/SceneUtils.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 import { dayNightTint } from './DayNight.js'
+import ProjectLabels from './ProjectLabels.js'
 import ProjectModal from './ui/ProjectModal.js'
+import { STAND_COLLECTIONS } from './ui/projectsData.js'
+import { SOCIALS } from './ui/socialData.js'
 import InteractBadge, { anchorAbove } from './ui/InteractBadge.js'
 
 /**
@@ -70,12 +75,30 @@ function headroomLift(map) {
  * world-positioned) plus one stand mesh that cart-references.json instances
  * at the three spots (Tiny atlas, same pipeline as fence/posts).
  *
+ * They show one collection of projects at a time (STAND_COLLECTIONS): apps, or
+ * AI & Big Data. The picture is cut into vertical slats that turn, as on the
+ * old revolving billboards, and the plaque on top of the stand turns over with
+ * it. The player changes it at the switch between the stands (ProjectLabels);
+ * until he does, it changes by itself now and then while he is not close, so
+ * that nobody leaves thinking there were only three.
+ *
  * Interaction: when the player approaches, only the NEAREST cart's page plane
  * gets the white outline; interacting opens the project panel (right drawer on
  * desktop / draggable bottom sheet on touch). Mouse hover works per-plane too.
  */
 const PLANE_NAMES = ['cart1', 'cart2', 'cart3']
-const PAGE_SOURCES = ['cartPage1', 'cartPage2', 'cartPage3']
+const SLATS = 14
+const TURN_TIME = 0.95            // s, for one stand
+const TURN_DELAY = 0.2            // s, from one stand to the next
+const TURN_ORDER = [1, 0, 2]      // from the bridge inwards
+const SLAT_SPREAD = 0.45          // share of the turn between the first slat and the last
+
+/** By itself: how often, and how far the player has to be. */
+const AUTO_EVERY = 9
+const AUTO_NEAR = 4.4
+const AUTO_FAR = 24
+
+const GITHUB = SOCIALS.find((s) => s.node === 'github')
 
 export default class ProjectCarts {
     constructor() {
@@ -89,6 +112,11 @@ export default class ProjectCarts {
         this.nearestIndex = -1
         this.proximityRadius = 1.9
         this.modal = null
+
+        this.collection = 0           // the one shown, or being turned to
+        this._turning = null          // seconds since the turn began
+        this._idle = 0
+        this._chosen = false          // he has used the switch
 
         this._prevMobileB = false
         this._prevPadA = false
@@ -105,7 +133,13 @@ export default class ProjectCarts {
     _tryBuild() {
         if (this.ready) return
         const r = this.resources.items
-        if (!r.cartModel || !r.cartReferences || !r.tinyAtlas) return
+        if (!r.cartModel || !r.cartReferences || !r.tinyAtlas || !r.postModel) return
+        if (STAND_COLLECTIONS.some((c) => c.slots.some((s) => s.page && !r[s.page]))) return
+
+        this.pages = STAND_COLLECTIONS.map((c) => c.slots.map((s) => {
+            const map = s.page ? r[s.page] : this._morePage()
+            return { map, gain: 1 + headroomLift(map) }
+        }))
 
         const root = r.cartModel.scene
         root.updateMatrixWorld(true)
@@ -158,15 +192,10 @@ export default class ProjectCarts {
             // touches alpha — and it stays a uniform, so lighting up costs no
             // shader rebuild and no second material, just one float a frame.
             // How FAR 1 reaches is per-page, measured from the picture.
-            const map = r[PAGE_SOURCES[index]]
             const lift = uniform(0)
-            const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide })
-            if (map) {
-                const litTint = mix(dayNightTint, vec3(1 + headroomLift(map)), lift)
-                mat.colorNode = texture(map, uv()).mul(vec4(litTint, 1.0))
-            } else mat.colorNode = vec4(0.92, 0.94, 0.95, 1.0)
+            const page = this._pageMaterial(this.pages[0][index], lift)
             plane.material?.dispose?.()
-            plane.material = mat
+            plane.material = page.material
             plane.castShadow = false
             plane.receiveShadow = false
 
@@ -179,7 +208,7 @@ export default class ProjectCarts {
 
             const position = new THREE.Vector3().setFromMatrixPosition(worldMatrix)
             const cart = {
-                index, plane, position, lift,
+                index, plane, position, lift, page,
                 isNear: false, isHovered: false, isHighlighted: false
             }
             // Mouse hover/click via the shared raycaster.
@@ -223,12 +252,170 @@ export default class ProjectCarts {
         })
 
         if (this.carts.length) {
+            this._buildSwitch()
             this.ready = true
             if (this._onSourceLoaded) {
                 this.resources.off('sourceLoaded', this._onSourceLoaded)
                 this._onSourceLoaded = null
             }
         }
+    }
+
+    /**
+     * A page that can turn into another: SLATS vertical slats, each going from
+     * one picture to the next like a prism seen from the front -- the old face
+     * narrows as the new one opens beside it, both darker the more they are
+     * turned away.
+     */
+    _pageMaterial({ map, gain }, lift) {
+        const from = texture(map), to = texture(map)
+        const uFrom = uniform(gain), uTo = uniform(gain), turn = uniform(0)
+
+        const at = uv()
+        const dx = dFdx(at), dy = dFdy(at)      // of the whole picture: a slat's own jump at its edges
+        const slat = at.x.mul(SLATS)
+        const cell = floor(slat), x = fract(slat)
+        const own = turn.mul(1 + SLAT_SPREAD).sub(cell.div(SLATS - 1).mul(SLAT_SPREAD)).clamp(0, 1)
+        const angle = own.mul(own).mul(float(3).sub(own.mul(2))).mul(Math.PI / 2)
+        const wide = angle.cos().max(0), opening = angle.sin()
+        const edge = wide.div(wide.add(opening))
+
+        const face = (node, across, facing, uGain) => node
+            .sample(vec2(cell.add(across.clamp(0, 1)).div(SLATS), at.y)).grad(dx, dy).rgb
+            .mul(mix(dayNightTint, vec3(uGain), lift))
+            .mul(facing.mul(0.6).add(0.4))
+        const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide })
+        material.colorNode = vec4(select(x.lessThan(edge),
+            face(from, x.div(edge.max(1e-3)), wide, uFrom),
+            face(to, x.sub(edge).div(edge.oneMinus().max(1e-3)), opening, uTo)), 1)
+        return { material, from, to, uFrom, uTo, turn }
+    }
+
+    /** The page of a slot with no project: where the rest of them are. */
+    _morePage() {
+        const canvas = this._moreCanvas = document.createElement('canvas')
+        canvas.width = 960
+        canvas.height = 640
+        const map = new THREE.CanvasTexture(canvas)
+        map.colorSpace = THREE.SRGBColorSpace
+        map.flipY = false                       // as the other pages, see sources.js
+        const mark = new Path2D(GITHUB.icon.match(/ d="([^"]+)"/)[1])
+        const draw = () => {
+            const g = canvas.getContext('2d')
+            const back = g.createLinearGradient(0, 0, 0, 640)
+            back.addColorStop(0, '#fbf5e6')
+            back.addColorStop(1, '#efe3ca')
+            g.fillStyle = back
+            g.fillRect(0, 0, 960, 640)
+            g.fillStyle = '#2f2a3a'
+            g.save()
+            g.translate(480 - 112, 92)
+            g.scale(14, 14)
+            g.fill(mark)
+            g.restore()
+            g.textAlign = 'center'
+            g.font = '600 88px Fredoka, "Nunito", sans-serif'
+            g.fillText(t('project.moreTitle'), 480, 440)
+            g.fillStyle = '#7355b8'
+            g.font = '500 44px Fredoka, "Nunito", sans-serif'
+            g.fillText(GITHUB.url.replace('https://', ''), 480, 520)
+            map.needsUpdate = true
+        }
+        draw()
+        i18n.on('change', draw)
+        document.fonts?.load('600 100px Fredoka').then(draw).catch(() => {})
+        return map
+    }
+
+    _moreProject() {
+        return {
+            id: 'more',
+            title: t('project.moreTitle'),
+            tagline: t('project.moreText'),
+            image: this._moreCanvas.toDataURL('image/webp', 0.9),
+            links: [{ label: t('project.moreLink'), url: GITHUB.url }]
+        }
+    }
+
+    // ── The switch ──────────────────────────────────────────────────────
+
+    _buildSwitch() {
+        const bounds = this.carts.map(({ stand, plane }) => {
+            const mesh = stand || plane
+            mesh.geometry.computeBoundingBox()
+            return mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix)
+        })
+        this.labels = new ProjectLabels(bounds)
+        const planks = this.labels.planks
+        const lever = this.lever = {
+            stand: planks, position: this.labels.position, badgeAnchor: this.labels.badgeAnchor,
+            isNear: false, isHovered: false, isHighlighted: false
+        }
+        const hover = (on) => () => {
+            if (lever.isHovered === on) return
+            lever.isHovered = on
+            this._refreshHighlight(lever)
+            document.body.style.cursor = on ? 'pointer' : ''
+        }
+        planks.userData.interactiveObject = {
+            position: lever.position,
+            proximityRadius: this.proximityRadius,
+            onHover: hover(true),
+            onUnhover: hover(false),
+            onClick: () => this._useSwitch()
+        }
+        this.experience.world?.raycaster?.addInteractiveObject({ mesh: planks })
+    }
+
+    _useSwitch() {
+        if (this._turning !== null || !this._canInteract(this.lever)) return
+        this._chosen = true
+        this.experience.audio?.playSfx?.('ui')
+        this._turnTo((this.collection + 1) % this.pages.length)
+    }
+
+    _turnTo(collection) {
+        this.collection = collection
+        this._turning = 0
+        this.labels.show(collection)
+        for (const { index, page } of this.carts) {
+            const next = this.pages[collection][index]
+            page.to.value = next.map
+            page.uTo.value = next.gain
+        }
+    }
+
+    _updateTurn(dt) {
+        if (this._turning === null) return
+        this._turning += dt
+        const before = this._turns || 0
+        let done = true
+        for (const cart of this.carts) {
+            const { page, index } = cart
+            const k = Math.min(1, Math.max(0, (this._turning - TURN_ORDER.indexOf(index) * TURN_DELAY) / TURN_TIME))
+            if (k < 1) done = false
+            page.turn.value = k
+            this.labels.turn(index, before + (k < 1 ? k * k * (3 - 2 * k) : 1))
+        }
+        if (!done) return
+        for (const { page } of this.carts) {
+            page.from.value = page.to.value
+            page.uFrom.value = page.uTo.value
+            page.turn.value = 0
+        }
+        this._turns = before + 1
+        this._turning = null
+        this._idle = 0
+    }
+
+    /** Every so often, while he is around but not looking at one. */
+    _updateAuto(dt, character) {
+        if (this._chosen || this._turning !== null || this.modal?.isOpen()) return
+        let nearest = Infinity
+        for (const { position } of this.carts) nearest = Math.min(nearest, position.distanceTo(character.position))
+        if (nearest < AUTO_NEAR || nearest > AUTO_FAR) return
+        this._idle += dt
+        if (this._idle > AUTO_EVERY) this._turnTo((this.collection + 1) % this.pages.length)
     }
 
     _refreshHighlight(cart) {
@@ -243,27 +430,36 @@ export default class ProjectCarts {
     }
 
     _tryInteract() {
-        if (this.nearestIndex === -1) return
+        if (this.nearestIndex === -1 && !this.lever?.isNear) return
         // The ball rolls through this area — kicking has priority over opening
         // a project panel when both are in range on the same press.
         if (this.experience.world?.ball?.isNear) return
-        this._open(this.nearestIndex, false)
+        if (this.lever.isNear) this._useSwitch()
+        else this._open(this.nearestIndex, false)
+    }
+
+    /** Nothing else has the character or the key, and it is within reach. */
+    _canInteract(target) {
+        if (document.querySelector('.fz-modal-overlay.is-open')) return false
+        if (seatOwnsInteract(target?.position)) return false  // the seat you are at wins the key
+        const mg = this.experience.world?.frisbeeMinigame
+        if (mg && mg.state !== 'idle') return false
+        if (this.modal?.isOpen()) return false
+        const character = this.experience.world?.character
+        if (!target || !character) return false
+        return target.position.distanceTo(character.position) <= this.proximityRadius * 1.15
     }
 
     _open(index, fromPointer) {
-        if (document.querySelector('.fz-modal-overlay.is-open')) return
-        if (seatOwnsInteract(this.carts[index]?.position)) return  // the seat you are at wins the key
-        const mg = this.experience.world?.frisbeeMinigame
-        if (mg && mg.state !== 'idle') return
-        if (this.modal?.isOpen()) return
-        const cart = this.carts.find((c) => c.index === index)
-        const character = this.experience.world?.character
-        if (!cart || !character) return
-        if (cart.position.distanceTo(character.position) > this.proximityRadius * 1.15) return
+        // Mid-turn there is no saying which project it is.
+        if (this._turning !== null) return
+        if (!this._canInteract(this.carts.find((c) => c.index === index))) return
         if (!fromPointer && this.nearestIndex !== index) return
 
+        const { id, slots } = STAND_COLLECTIONS[this.collection]
+        const { project } = slots[index]
         if (!this.modal) this.modal = new ProjectModal()
-        this.modal.open(index)
+        this.modal.open(project ? () => project : () => this._moreProject(), id)
     }
 
     update() {
@@ -276,12 +472,16 @@ export default class ProjectCarts {
         if (!this._badge) this._badge = new InteractBadge()
 
         // Nearest cart within radius — ONLY that one highlights by proximity.
+        // The switch is one more candidate.
         let best = -1
         let bestD = this.proximityRadius
         for (const cart of this.carts) {
             const d = cart.position.distanceTo(character.position)
             if (d < bestD) { bestD = d; best = cart.index }
         }
+        const atSwitch = this.lever.position.distanceTo(character.position) < bestD
+        if (atSwitch) best = -1
+        if (atSwitch !== this.lever.isNear) { this.lever.isNear = atSwitch; this._refreshHighlight(this.lever) }
         this.nearestIndex = best
         for (const cart of this.carts) {
             const near = cart.index === best
@@ -294,6 +494,8 @@ export default class ProjectCarts {
         // something waking up.
         const dt = Math.min(0.05, (this.experience.time?.delta || 16) * 0.001)
         const k = Math.min(1, dt * LIFT_LERP)
+        this._updateTurn(dt)
+        this._updateAuto(dt, character)
         for (const cart of this.carts) {
             if (!cart.lift) continue
             const target = cart.isHighlighted ? 1 : 0
@@ -303,8 +505,8 @@ export default class ProjectCarts {
         // Follow whichever board is lit, and go out with it. The anchor is
         // measured off the sign itself the first time it is needed — the
         // boards never move, so once is enough.
-        const lit = this.carts.find((c) => c.isHighlighted)
-        if (lit && !lit.badgeAnchor) lit.badgeAnchor = anchorAbove(lit.plane)
+        const lit = this.lever.isHighlighted ? this.lever : this.carts.find((c) => c.isHighlighted)
+        if (lit && !lit.badgeAnchor) lit.badgeAnchor = anchorAbove([lit.plane, this.labels.plaques[lit.index]])
         this._badge.update(lit?.badgeAnchor, !!lit)
 
         // Mobile action button + gamepad A (rising edge).
@@ -323,6 +525,7 @@ export default class ProjectCarts {
         for (const cart of this.carts) {
             this.renderer?.removeOutlinedObject?.(cart.stand || cart.plane)
         }
+        if (this.lever) this.renderer?.removeOutlinedObject?.(this.lever.stand)
         if (this._onSourceLoaded) this.resources.off('sourceLoaded', this._onSourceLoaded)
         this.modal?.destroy?.()
         this.stands?.dispose?.()

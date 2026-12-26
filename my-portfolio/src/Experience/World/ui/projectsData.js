@@ -1,7 +1,8 @@
 /**
  * projectsData — content shown by the project carts (west play area) and by
  * the Quick Overview. PROJECTS has one entry per cart plane (cart1 / cart2 /
- * cart3); AI_PROJECTS, below, is overview-only. Recruiter-friendly:
+ * cart3); AI_PROJECTS, below, is the other side of those same stands (see
+ * STAND_COLLECTIONS, at the end). Recruiter-friendly:
  * short, large, scannable text — no walls of prose.
  */
 
@@ -132,7 +133,7 @@ export const PROJECTS = [
  * AI & Big Data — the second tab of the overview's Projects section.
  *
  * Its own list and not three more entries above: PROJECTS is index-matched to
- * the 3D stands, and there is no stand for these.
+ * the 3D stands, which show one list or the other.
  */
 export const AI_PROJECTS = [
     {
@@ -178,6 +179,34 @@ export const AI_PROJECTS = [
         links: [
             { label: 'Abrir en Colab', url: 'https://colab.research.google.com/github/Sergiibut05/elecciones-29N-2026/blob/main/Elecciones_29N_modelo_bayesiano.ipynb' },
             { label: 'Código en GitHub', url: 'https://github.com/Sergiibut05/elecciones-29N-2026' }
+        ]
+    }
+]
+
+/**
+ * What the three stands can show, a collection at a time. One slot per plane
+ * in cart1 (middle) / cart2 (right) / cart3 (left) order: the picture (a name
+ * in sources.js) and the project it opens. A slot with no project is the "more
+ * on GitHub" page, which ProjectCarts paints.
+ *
+ * A new project goes in a free slot; a fourth one, in a collection of its own
+ * (with its face in ProjectLabels).
+ */
+export const STAND_COLLECTIONS = [
+    {
+        id: 'apps',
+        slots: [
+            { page: 'cartPage1', project: PROJECTS[0] },
+            { page: 'cartPage2', project: PROJECTS[1] },
+            { page: 'cartPage3', project: PROJECTS[2] }
+        ]
+    },
+    {
+        id: 'ai',
+        slots: [
+            { page: 'cartPage4', project: AI_PROJECTS[0] },
+            { page: 'cartPage5', project: AI_PROJECTS[1] },
+            {}
         ]
     }
 ]

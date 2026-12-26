@@ -63,6 +63,10 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 - **Un material iluminado nuevo DEBE pasar por uno de los dos.** Un Lambert/Standard sin ellos solo recibiría el sol y saldría oscuro.
 - Una PointLight nueva: `adoptPointLight(light)` (máx. 4 a la vez, y ya están las 4: hoguera, lámpara del interior y dos de las guirnaldas).
 
+## Paredes invisibles
+
+Salen de `Collaiders.glb`; las que le faltan van como cajas en `EXTRA_WALLS` (`PatioScene.js`), para que no se pierdan al reexportarlo. La valla que se ve (`fence_instances.json`) no tiene colisión propia.
+
 ## Curvatura de planeta (Petit Planet)
 
 `World/scene/CurvedWorld.js` baja cada vértice `k·|xz − jugador|²` (k = 1/2R, R = 60 m, slider en `#debug`). Es un parche de `NodeMaterial.setupPosition` (y de los sprites, la culling y `renderer.render`), así que todo material de la escena del mundo se curva solo, sombras incluidas. La física sigue plana.
@@ -113,7 +117,15 @@ La escena solo contiene el **sol** (DirectionalLight, para su shadow map). Ambie
 
 ## Proyectos: dos listas
 
-`World/ui/projectsData.js`: `PROJECTS` va por ÍNDICE con los tres puestos 3D (no reordenar ni intercalar) y `AI_PROJECTS` sale solo en el Quick Overview (pestaña «IA y Big Data»). El overview las junta en una sola lista con `group`; cambiar de pestaña oculta filas, así cada proyecto conserva su índice y las habilidades (`skillEvidence`) pueden abrirlo desde la otra pestaña (`_showProject`). Los textos en español viven en los datos y los ingleses en `locales/en.js` (por id o por posición). El vídeo de las elecciones es una animación hecha con las 20.000 simulaciones del repositorio del modelo; el sísmico, el panel real con una respuesta guardada de su API.
+`World/ui/projectsData.js`: `PROJECTS` va por ÍNDICE con los tres puestos 3D (no reordenar ni intercalar) y `AI_PROJECTS` es la otra lista («IA y Big Data»). El overview las junta en una sola lista con `group`; cambiar de pestaña oculta filas, así cada proyecto conserva su índice y las habilidades (`skillEvidence`) pueden abrirlo desde la otra pestaña (`_showProject`). Los textos en español viven en los datos y los ingleses en `locales/en.js` (por id o por posición). El vídeo de las elecciones es una animación hecha con las 20.000 simulaciones del repositorio del modelo; el sísmico, el panel real con una respuesta guardada de su API.
+
+
+En el mundo los tres tablones enseñan una lista cada vez (`STAND_COLLECTIONS`: por hueco, la imagen y el proyecto; un hueco vacío es la página «Más en GitHub», pintada en un canvas):
+
+- El interruptor (`ProjectLabels.js`, un poste con una tabla por lista, entre los dos primeros tablones) las cambia. Hasta que el jugador lo usa cambian solas cada 9 s, solo si está a entre 4,4 y 24 m. Verde = web y apps, violeta = IA: placa sobre cada tablón, tabla activa del interruptor y etiqueta del panel.
+- La imagen gira en 14 lamas verticales en el shader (`_pageMaterial`), dos lecturas. Las páginas del tablón son 960×640, sRGB y `flipY = false`, todas iguales: el material intercambia texturas sin recompilar.
+- La cámara mira al norte: una segunda fila enfrente se vería por detrás. Un cuarto proyecto de una lista va en otra lista, no en otro tablón.
+- Un proyecto sin `highlights` enseña sus `figures` en el panel.
 
 ## Entrada al mundo (`Experience/Intro/`)
 

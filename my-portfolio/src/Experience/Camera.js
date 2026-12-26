@@ -788,7 +788,7 @@ export default class Camera {
         const world = this.experience.world
         const trees = world?.trees
         const bodies = world?.patioScene?.colliderBodies
-        const poles = [...world?.stringLights?.colliders ?? [], ...world?.signPost?.colliders ?? []]
+        const poles = [...world?.stringLights?.colliders ?? [], ...world?.signPost?.colliders ?? [], ...world?.projectCarts?.labels?.colliders ?? []]
         const key = `${this.orbitCollideTrees}|${this.orbitCollideThin}|${trees?.length ?? 0}|${bodies?.length ?? 0}|${poles.length}`
         if (this._orbitFilterKey === key) return this._orbitFilterFn
         this._orbitFilterKey = key

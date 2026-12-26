@@ -129,13 +129,13 @@ export function lampPostBeam(model) {
     }
 }
 
-/** A standing post nobody walks through. */
-export function addPostCollider(physics, { x, y, z, h }) {
+/** A standing post nobody walks through. `wide`: half the width of a board on it. */
+export function addPostCollider(physics, { x, y, z, h, wide }) {
     const { world, RAPIER } = physics ?? {}
     if (!world || !RAPIER) return null
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y + h / 2, z))
     return world.createCollider(
-        RAPIER.ColliderDesc.cylinder(h / 2, 0.16).setFriction(0.7).setRestitution(0)
+        (wide ? RAPIER.ColliderDesc.cuboid(wide, h / 2, 0.14) : RAPIER.ColliderDesc.cylinder(h / 2, 0.16)).setFriction(0.7).setRestitution(0)
             .setActiveCollisionTypes(RAPIER.ActiveCollisionTypes.DEFAULT | RAPIER.ActiveCollisionTypes.KINEMATIC_FIXED),
         body)
 }

@@ -419,6 +419,26 @@ const allSources = [
         }
     },
     {
+        name: 'cartPage4',
+        type: 'texture',
+        path: '/models/carts/page4.webp',
+        priority: 'decorative',
+        modifier: (texture) => {
+            texture.colorSpace = THREE.SRGBColorSpace
+            texture.flipY = false
+        }
+    },
+    {
+        name: 'cartPage5',
+        type: 'texture',
+        path: '/models/carts/page5.webp',
+        priority: 'decorative',
+        modifier: (texture) => {
+            texture.colorSpace = THREE.SRGBColorSpace
+            texture.flipY = false
+        }
+    },
+    {
         name: 'goalpostModel',
         type: 'gltfModel',
         path: '/models/goalpost/goalpost-compressed.glb',

@@ -564,8 +564,11 @@ export default {
 
         project: {
             close: 'Close',
-            badge: 'Project',
             screenshot: 'Screenshot {n}',
+            figures: 'In numbers',
+            moreTitle: 'More on GitHub',
+            moreText: 'The rest of my repositories, with the code in the open',
+            moreLink: 'Open GitHub',
             highlights: 'Highlights',
             stack: 'Stack'
         },

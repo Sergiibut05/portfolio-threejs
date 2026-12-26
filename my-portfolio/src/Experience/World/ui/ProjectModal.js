@@ -1,6 +1,6 @@
 import './project.css'
 import { t, onLocaleChange } from '../../Utils/gameText.js'
-import { PROJECTS } from './projectsData.js'
+import i18n from '../../Utils/i18n.js'
 import { translateProject } from './overviewContent.js'
 
 /** Escape HTML, then allow ONLY the **bold** marker → <strong>. */
@@ -25,7 +25,7 @@ const SVG_EXTERNAL = `
  *   - Desktop: side drawer docked to the RIGHT (slides in), Esc / ✕ / backdrop.
  *   - Touch:   bottom sheet with the classic grab-handle bar — drag it down
  *              to dismiss (follows the finger, springs back if not far enough).
- * Content comes from projectsData.js. Movement is locked while open.
+ * Content comes from projectsData.js, through the cart that opens it. Movement is locked while open.
  */
 export default class ProjectModal {
     constructor() {
@@ -138,17 +138,18 @@ export default class ProjectModal {
         this.footer.innerHTML = ''
         this.content.scrollTop = 0
 
-        // Hero: framed screenshot with the "Proyecto" flag overlaid on it.
+        // Hero: the framed screenshot.
         const hero = _el('div', 'fz-proj-hero')
         const img = _el('img', 'fz-proj-img')
-        img.src = project.image
+        img.src = project.image || project.spread?.image
         img.alt = project.title
         img.draggable = false
         img.loading = 'lazy'
         hero.appendChild(img)
         const flag = _el('span', 'fz-proj-flag')
-        flag.textContent = t('project.badge')
-        hero.appendChild(flag)
+        // Which of the two collections it belongs to, in its colour.
+        flag.textContent = i18n.t(this._kind === 'ai' ? 'overview.projects.groupAi' : 'overview.projects.groupApps')
+        flag.classList.toggle('fz-proj-flag--ai', this._kind === 'ai')
         this.content.appendChild(hero)
 
         // Gallery: when there's a second capture it becomes a thumbnail strip
@@ -188,6 +189,9 @@ export default class ProjectModal {
             this.content.appendChild(thumbs)
         }
 
+        // Not over the screenshot: it covered the page's own title.
+        this.content.appendChild(flag)
+
         const title = _el('h2', 'fz-proj-title')
         title.textContent = project.title
         this.content.appendChild(title)
@@ -197,11 +201,29 @@ export default class ProjectModal {
         this.content.appendChild(tagline)
 
         // Highlights — check icons scan far better than plain dots.
-        const hlLabel = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
-        hlLabel.textContent = t('project.highlights')
-        this.content.appendChild(hlLabel)
+        const highlights = project.highlights || []
+        if (highlights.length) {
+            const hlLabel = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
+            hlLabel.textContent = t('project.highlights')
+            this.content.appendChild(hlLabel)
+        } else if (project.figures?.length) {
+            // No prose for this one: its numbers say it.
+            const label = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
+            label.textContent = t('project.figures')
+            this.content.appendChild(label)
+            const figures = _el('dl', 'fz-proj-figures')
+            for (const f of project.figures) {
+                const cell = _el('div', 'fz-proj-figure')
+                const value = _el('dd'), name = _el('dt')
+                value.textContent = f.value
+                name.textContent = f.label
+                cell.append(value, name)
+                figures.appendChild(cell)
+            }
+            this.content.appendChild(figures)
+        }
 
-        for (const h of project.highlights) {
+        for (const h of highlights) {
             const row = _el('div', 'fz-proj-point')
             const ic = _el('span', 'fz-proj-check')
             ic.innerHTML = SVG_CHECK
@@ -244,19 +266,19 @@ export default class ProjectModal {
     // ─── Open / close ────────────────────────────────────────────────────
     /** Redraw the open panel in the current language. No-op when closed. */
     _relabel() {
-        if (!this._isOpen || this._index == null) return
-        const project = PROJECTS[this._index]
-        if (project) this._render(translateProject(project))
+        if (this._isOpen) this._render(translateProject(this._source()))
     }
 
-    open(index) {
+    /**
+     * @param {() => object} source  gives the project. A function, so that a
+     *   language switch while this panel is open can ask for it again.
+     * @param {'apps'|'ai'} kind  the collection it belongs to
+     */
+    open(source, kind) {
         if (this._isOpen) return // duplicated trigger — don't re-capture the lock
-        const project = PROJECTS[index]
-        if (!project) return
-        // Remembered so a language switch while this panel is open can redraw
-        // it — the text is not re-read any other way.
-        this._index = index
-        this._render(translateProject(project))
+        this._source = source
+        this._kind = kind
+        this._render(translateProject(source()))
 
         const character = this.experience?.world?.character
         if (character && this._prevLocked === undefined) {
