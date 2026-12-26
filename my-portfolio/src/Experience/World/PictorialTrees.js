@@ -1,14 +1,14 @@
 import * as THREE from 'three'
 import {
     Fn, attribute, uniform, vec2, vec3, float, floor, mod, texture, smoothstep, dot, clamp, mix, max,
-    normalize, cameraViewMatrix, cameraPosition, positionGeometry, positionLocal, positionWorld, normalLocal,
-    screenUV, screenSize, mx_noise_float, step, sin, cos, fract,
+    normalize, cameraViewMatrix, cameraPosition, positionGeometry, positionLocal,
+    screenUV, screenSize, mx_noise_float, step, sin, cos, fract, varying,
 } from 'three/tsl'
 import { screenCoordinate } from 'three/tsl'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import Experience from '../Experience.js'
 import { RAMPS, RAMP_NAMES, SHAPES, buildShape, treeLod, rng, TREE_SIZE, BUSH_SIZE } from './scene/TreeShapes.js'
-import { applyDefaultLighting } from './scene/DefaultLighting.js'
+import { applyDefaultLighting, applyCardLighting } from './scene/DefaultLighting.js'
 import { propSunDirection } from './scene/StylizedPropMaterial.js'
 import { dayNightLitTint } from './DayNight.js'
 import { REAL_SHADOWS_SUPPORTED } from '../Utils/DeviceCaps.js'
@@ -30,10 +30,13 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
  * spotted green and orange tree by tree. Within a zone, neighbours tend to
  * share a shape (groves). Bushes have no colliders.
  *
- * Cost, per CHUNK of the island (a 48 m square), whatever the number of
- * shapes in it:
- *   - leaves: ONE instanced quad, one instance per leaf, turned to the camera
- *     in the vertex shader (no per-frame JS);
+ * Cost: the leaves go by small CELLS (LEAF_CELL) and the rest by CHUNKS of
+ * the island (48 m), whatever the number of shapes in them:
+ *   - leaves: ONE instanced quad a cell, one instance per leaf, turned to the
+ *     camera in the vertex shader. There are ~120k of them, half a million
+ *     vertices: in 48 m chunks nearly all were processed every frame, seen or
+ *     not, and that alone was half of a phone's frame. Small cells let the
+ *     frustum drop them, and far cells draw fewer, bigger ones (treeLod().far);
  *   - trunks: one merged static mesh;
  *   - shadow casters: one merged mesh of the crown volumes, shadow pass only
  *     (cards in the shadow map are squares -- see Foliage history);
@@ -47,6 +50,8 @@ import { SHADOW_ONLY_LAYER } from '../Renderer.js'
  */
 
 const CHUNK = 48
+const LEAF_CELL = 16
+const LOD_SOFT = 0.12        // share of the strokes shrinking away at any one distance
 const VARIANTS = 6
 // See-through (see _buildMaterials / _updateSeeThrough)
 const SEE_RADIUS = 1.0       // m around the character's body centre
@@ -198,6 +203,8 @@ export default class PictorialTrees {
             curlLight: uniform(0.15), // the loose curls: how much further up the ramp they sit
             leafGain: uniform(1.3),   // albedo scale after the ramp (Lambert takes ~1/π of it back)
             windStrength: uniform(0.03),
+            // Distance, from/to in metres, and the share of strokes kept at the far end
+            lod: uniform(new THREE.Vector3(...this.lod.far)),
             shadowOffset: uniform(1.4),
             crownShade: uniform(1),   // crown-scale gradient: cool dark underside, sunlit top
             // See-through: where the character is on screen (screenUV), the
@@ -213,6 +220,7 @@ export default class PictorialTrees {
 
         this._templates = new Map()
         this.chunks = new Map()
+        this.cells = new Map()
         this.fruit = []
 
         this._placeTrees(zones, extra)
@@ -240,10 +248,12 @@ export default class PictorialTrees {
         const lod = treeLod(this.experience.quality)
         if (JSON.stringify(lod) === JSON.stringify(this.lod)) return
         this.lod = lod
+        this.uniforms.lod.value.set(...lod.far)
         for (const m of this.meshes) { this.scene.remove(m); m.geometry.dispose() }
         const keep = [this.treeRefs, this.bushRefs]
         this._templates.clear()
         this.chunks.clear()
+        this.cells.clear()
         this.fruit = []
         // Same seeds, same places: only the detail changes.
         this._placeTrees(this._args.zones, this._args.extra)
@@ -269,13 +279,27 @@ export default class PictorialTrees {
         if (!c) {
             c = {
                 key,
-                leaves: { center: [], data: [], n: [], roll: [] },  // roll: roll, ramp row, tone, alto
                 trunk: { pos: [], nor: [], hebra: [], idx: [] },    // hebra: strand random, bark row
                 proxies: [],
                 min: new THREE.Vector3(Infinity, Infinity, Infinity),
                 max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
             }
             this.chunks.set(key, c)
+        }
+        return c
+    }
+
+    _cell(x, z) {
+        const key = `${Math.floor(x / LEAF_CELL)},${Math.floor(z / LEAF_CELL)}`
+        let c = this.cells.get(key)
+        if (!c) {
+            c = {
+                key,
+                leaves: [],     // { center, data, n (w: rank), roll (roll, ramp row, tone, alto) }
+                min: new THREE.Vector3(Infinity, Infinity, Infinity),
+                max: new THREE.Vector3(-Infinity, -Infinity, -Infinity),
+            }
+            this.cells.set(key, c)
         }
         return c
     }
@@ -288,14 +312,16 @@ export default class PictorialTrees {
         const cs = Math.cos(yaw), sn = Math.sin(yaw)
         const rampRow = RAMP_NAMES.indexOf(ramp)
         const tone = rand()
-        const L = c.leaves
+        const cell = this._cell(pos.x, pos.z)
         for (const l of t.leaves) {
             const x = l.p[0] * scale, y = l.p[1] * scale, z = l.p[2] * scale
             const wx = pos.x + x * cs + z * sn, wy = pos.y + y, wz = pos.z - x * sn + z * cs
-            L.center.push(wx, wy, wz)
-            L.data.push(l.rnd, l.centro, l.abajo, l.size * scale)
-            L.n.push(l.n[0] * cs + l.n[2] * sn, l.n[1], -l.n[0] * sn + l.n[2] * cs)
-            L.roll.push(l.roll, rampRow, tone, l.alto)
+            cell.leaves.push({
+                center: [wx, wy, wz],
+                data: [l.rnd, l.centro, l.abajo, l.size * scale],
+                n: [l.n[0] * cs + l.n[2] * sn, l.n[1], -l.n[0] * sn + l.n[2] * cs, l.rank],
+                roll: [l.roll, rampRow, tone, l.alto],
+            })
         }
         // Crown cylinder in the world: chunk bounds and the see-through test.
         const K = t.crown
@@ -303,8 +329,10 @@ export default class PictorialTrees {
         const kr = K.r * scale
         this._crowns.push({ x: kx, z: kz, r: kr, y0: pos.y + K.y0 * scale, y1: pos.y + K.y1 * scale })
         const r = Math.max(kr + Math.hypot(kx - pos.x, kz - pos.z), 0.6 * scale) + 0.1
-        c.min.min({ x: pos.x - r, y: pos.y - 0.2, z: pos.z - r })
-        c.max.max({ x: pos.x + r, y: pos.y + t.top * scale + 0.3, z: pos.z + r })
+        for (const o of [c, cell]) {
+            o.min.min({ x: pos.x - r, y: pos.y - 0.2, z: pos.z - r })
+            o.max.max({ x: pos.x + r, y: pos.y + t.top * scale + 0.3, z: pos.z + r })
+        }
 
         const T = t.trunk, G = c.trunk
         if (T.idx.length) {
@@ -414,7 +442,8 @@ export default class PictorialTrees {
         const rnd = data.x.sub(curl)
         const roll = attribute('iRoll', 'vec4')     // roll, ramp row, tree tone, alto (crown 0 bottom → 1 top)
         const center = attribute('iCenter', 'vec3')
-        const nrad = attribute('iN', 'vec3')
+        const iN = attribute('iN', 'vec4')          // normal, rank (see treeLod().far)
+        const nrad = iN.xyz
 
         const m = new THREE.MeshLambertNodeMaterial()
         m.name = 'PictorialLeaves'
@@ -431,16 +460,26 @@ export default class PictorialTrees {
             const rx = q.x.mul(cs).sub(q.y.mul(sn)), ry = q.x.mul(sn).add(q.y.mul(cs))
             const right = vec3(cameraViewMatrix[0].x, cameraViewMatrix[1].x, cameraViewMatrix[2].x)
             const up = vec3(cameraViewMatrix[0].y, cameraViewMatrix[1].y, cameraViewMatrix[2].y)
-            normalLocal.assign(normalize(nrad))
-            return center.add(sway).add(right.mul(rx).add(up.mul(ry)).mul(data.w))
+            // Far away, the last strokes of the ranking shrink to nothing and
+            // the others grow to cover for them. By distance, continuously:
+            // nothing pops. _updateLod draws only the ones that can be alive.
+            const keep = mix(1, U.lod.z, smoothstep(U.lod.x, U.lod.y, center.sub(cameraPosition).length()))
+            const alive = keep.mul(1 + LOD_SOFT).sub(iN.w).div(LOD_SOFT).clamp(0, 1)
+            const size = data.w.mul(alive).div(keep.sqrt())
+            return center.add(sway).add(right.mul(rx).add(up.mul(ry)).mul(size))
         })()
 
+        // Everything about a leaf but its outline is ONE value: colour and
+        // light are worked out per vertex (applyCardLighting) and the fragment
+        // keeps the stroke, the shadow and the see-through window. The cards
+        // overlap several deep; per pixel, they were half of a phone's frame.
+        const N = normalize(nrad)
         // Colour: the blend's ramp lookup, lit by the scene's own sun. Depth in
         // the crown (centro) and height (abajo) only nudge it: Lambert already
         // darkens the side away from the sun, and at the blend's weights
         // (0.3 + 0.7·centro, 0.5 + 0.5·top) a third of the leaves landed on
         // the ramp's darkest stop.
-        const light = clamp(dot(normalize(nrad), propSunDirection).mul(U.sunGain).add(0.5), 0, 1)
+        const light = clamp(dot(N, propSunDirection).mul(U.sunGain).add(0.5), 0, 1)
         const f = light.mul(data.y.mul(0.25).add(0.75))
             .mul(float(1).sub(data.z).mul(0.2).add(0.8))
             .add(rnd.sub(0.5).mul(0.1))
@@ -454,7 +493,7 @@ export default class PictorialTrees {
         // A curl is a line of light: its own crown's ramp, further up, or it
         // would be lost on strokes of its same colour.
         const ff = f.sub(float(1).sub(alto).mul(U.crownShade.mul(0.25))).add(curl.mul(U.curlLight))
-        const ramp = texture(rampTex, vec2(clamp(ff, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).rgb
+        const ramp = texture(rampTex, vec2(clamp(ff, 0.02, 0.98), roll.y.add(0.5).div(RAMP_NAMES.length))).level(0).rgb
         const under = smoothstep(0.55, 0.0, alto).mul(U.crownShade)
         const shade = mix(vec3(1), vec3(0.7, 0.8, 0.93), under)
         const lift = alto.mul(alto).mul(light).mul(U.crownShade.mul(0.16)).add(1)
@@ -462,13 +501,13 @@ export default class PictorialTrees {
         // two crowns of one ramp side by side are never quite the same.
         const tw = roll.z.sub(0.5).mul(2)
         const tint = vec3(1).add(vec3(0.07, 0.025, -0.08).mul(tw)).mul(fract(roll.z.mul(7.31)).sub(0.5).mul(0.12).add(1))
-        m.colorNode = ramp.mul(shade).mul(lift).mul(tint).mul(U.leafGain).mul(dayNightLitTint)
+        const albedo = ramp.mul(shade).mul(lift).mul(tint).mul(U.leafGain).mul(dayNightLitTint)
 
         // Alpha: one of the 24 brush strokes, picked by the leaf's random, or
         // for the loose curls one of the 6 of the top row (6×5 atlas).
         const cell = mix(floor(rnd.mul(24)), floor(rnd.mul(6)).add(24), curl)
         const leafUv = positionGeometry.xy.add(0.5)
-        const auv = vec2(leafUv.x.add(mod(cell, 6)).div(6), leafUv.y.add(floor(cell.div(6))).div(5))
+        const auv = varying(vec2(leafUv.x.add(mod(cell, 6)).div(6), leafUv.y.add(floor(cell.div(6))).div(5)))
         const stroke = smoothstep(0.4, 0.6, texture(atlas, auv).r)
         // See-through: a round window on the character, cut only in the
         // leaves standing in front of him. Whole crown in front -> its strokes
@@ -482,15 +521,19 @@ export default class PictorialTrees {
         // way, so the trees are left alone.
         const toChar = screenUV.sub(U.seeCenter).mul(vec2(screenSize.x.div(screenSize.y), 1))
         const rim = toChar.length().div(U.seeRadius.mul(U.seeAmount.mul(0.35).add(0.65)))
-            .add(rnd.sub(0.5).mul(0.16))
-        const inFront = smoothstep(0.25, 1.05, U.seeDepth.sub(dot(center.sub(cameraPosition), U.seeForward)))
-        const cut = float(1).sub(smoothstep(0.7, 1.0, rim)).mul(inFront).mul(U.seeAmount)
+            .add(varying(rnd.sub(0.5).mul(0.16)))
+        const inFront = varying(smoothstep(0.25, 1.05, U.seeDepth.sub(dot(center.sub(cameraPosition), U.seeForward))).mul(U.seeAmount))
+        const cut = float(1).sub(smoothstep(0.7, 1.0, rim)).mul(inFront)
         const px = floor(screenCoordinate.xy)
         const b2 = (q) => q.x.mul(2).add(q.y.mul(3)).sub(q.x.mul(q.y).mul(4))
         const bayer = b2(mod(px, 2)).mul(4).add(b2(mod(floor(px.mul(0.5)), 2))).add(0.5).div(16)
         m.opacityNode = stroke.mul(step(cut, bayer))
         m.alphaTest = 0.5
-        applyDefaultLighting(m)
+        // Lit as what they are, cards FACING THE CAMERA: the crown's volume is
+        // already in the ramp (which does read N) and in crownShade. With N
+        // here too it was counted twice, and the shaded side went much darker.
+        const facing = vec3(cameraViewMatrix[0].z, cameraViewMatrix[1].z, cameraViewMatrix[2].z)
+        applyCardLighting(m, { albedo, normal: facing, position: center })
         // Cards and screen-space AO do not mix (see aoMask.js).
         excludeFromAO(m)
         if (REAL_SHADOWS_SUPPORTED) {
@@ -556,31 +599,41 @@ export default class PictorialTrees {
         quad.deleteAttribute('normal')
         let leafCount = 0, trunkTris = 0
 
+        this.leafCells = []
+        for (const c of this.cells.values()) {
+            // Ranked, so a far cell simply draws the first ones.
+            const L = c.leaves.sort((a, b) => a.n[3] - b.n[3])
+            const pack = (k, size) => {
+                const a = new Float32Array(L.length * size)
+                L.forEach((l, i) => a.set(l[k], i * size))
+                return new THREE.InstancedBufferAttribute(a, size)
+            }
+            // A plain Mesh drawing an instanced geometry: no instanceMatrix
+            // (16 floats a leaf for nothing -- a leaf's place is iCenter).
+            const g = new THREE.InstancedBufferGeometry()
+            g.instanceCount = L.length
+            g.index = quad.index
+            g.setAttribute('position', quad.getAttribute('position'))
+            g.setAttribute('iCenter', pack('center', 3))
+            g.setAttribute('iData', pack('data', 4))
+            g.setAttribute('iN', pack('n', 4))
+            g.setAttribute('iRoll', pack('roll', 4))
+            const box = new THREE.Box3(c.min, c.max)
+            g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()) // the cell's, by hand
+            const mesh = new THREE.Mesh(g, this.leafMaterial)
+            mesh.receiveShadow = true
+            mesh.castShadow = false
+            mesh.name = `PictorialLeaves_${c.key}`
+            this.scene.add(mesh)
+            this.meshes.push(mesh)
+            this.leafCells.push({ geometry: g, box, count: L.length })
+            leafCount += L.length
+            c.leaves = null
+        }
+
         for (const c of this.chunks.values()) {
             const sphere = new THREE.Sphere()
             new THREE.Box3(c.min, c.max).getBoundingSphere(sphere)
-
-            const n = c.leaves.center.length / 3
-            if (n > 0) {
-                // A plain Mesh drawing an instanced geometry: no instanceMatrix
-                // (16 floats a leaf for nothing -- a leaf's place is iCenter).
-                const g = new THREE.InstancedBufferGeometry()
-                g.instanceCount = n
-                g.index = quad.index
-                g.setAttribute('position', quad.getAttribute('position'))
-                g.setAttribute('iCenter', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.center), 3))
-                g.setAttribute('iData', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.data), 4))
-                g.setAttribute('iN', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.n), 3))
-                g.setAttribute('iRoll', new THREE.InstancedBufferAttribute(new Float32Array(c.leaves.roll), 4))
-                g.boundingSphere = sphere.clone() // the chunk's, by hand
-                const mesh = new THREE.Mesh(g, this.leafMaterial)
-                mesh.receiveShadow = true
-                mesh.castShadow = false
-                mesh.name = `PictorialLeaves_${c.key}`
-                this.scene.add(mesh)
-                this.meshes.push(mesh)
-                leafCount += n
-            }
 
             if (c.trunk.idx.length) {
                 const g = new THREE.BufferGeometry()
@@ -629,9 +682,9 @@ export default class PictorialTrees {
             this.meshes.push(mesh)
         }
 
-        this.stats = { trees: this.treeRefs.length, bushes: this.bushRefs.length, chunks: this.chunks.size, leaves: leafCount, trunkTris }
+        this.stats = { trees: this.treeRefs.length, bushes: this.bushRefs.length, chunks: this.chunks.size, cells: this.cells.size, leaves: leafCount, trunkTris }
         // Build data is not needed any more.
-        for (const c of this.chunks.values()) { c.leaves = null; c.trunk = null; c.proxies = null }
+        for (const c of this.chunks.values()) { c.trunk = null; c.proxies = null }
         this._templates.clear()
     }
 
@@ -659,7 +712,22 @@ export default class PictorialTrees {
     update() {
         const U = this.uniforms
         U.time.value = this.time.elapsed * 0.001
+        this._updateLod()
         this._updateSeeThrough()
+    }
+
+    /** How many strokes each cell draws: the ones its NEAREST point keeps. */
+    _updateLod() {
+        const eye = this.experience.camera.instance?.position
+        if (!eye) return
+        const { x: from, y: to, z: far } = this.uniforms.lod.value
+        for (const c of this.leafCells) {
+            // Same curve as the shader's; a metre short, for the wind and the
+            // camera's own move between this and the draw.
+            const t = THREE.MathUtils.smoothstep(c.box.distanceToPoint(eye) - 1, from, to)
+            const keep = 1 + (far - 1) * t
+            c.geometry.instanceCount = Math.min(c.count, Math.ceil(c.count * Math.min(1, keep * (1 + LOD_SOFT))) + 8)
+        }
     }
 
     /**

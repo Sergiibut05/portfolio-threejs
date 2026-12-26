@@ -419,9 +419,11 @@ export const SHAPES = {
  * from dropping far: at 0.45 the strokes grew to 0.6 m blots.
  */
 export function treeLod(quality) {
-    if (quality?.isLow) return { density: 0.55, sides: 4, rings: 5, branchRings: 3, maxStrands: 2, roots: 3 }
-    if (quality?.isMobileHigh) return { density: 0.75, sides: 5, rings: 6, branchRings: 4, maxStrands: 2, roots: 3 }
-    return { density: 1, sides: 5, rings: 7, branchRings: 4, maxStrands: 3, roots: 3 }
+    // `far`: distant crowns keep fewer, bigger strokes -- [from m, to m, share
+    // kept]. Phones only on High; a desktop has the vertices to spare.
+    if (quality?.isLow) return { far: quality.isMobile ? [9, 30, 0.3] : [12, 40, 0.45], density: 0.55, sides: 4, rings: 5, branchRings: 3, maxStrands: 2, roots: 3 }
+    if (quality?.isMobileHigh) return { far: [11, 38, 0.4], density: 0.75, sides: 5, rings: 6, branchRings: 4, maxStrands: 2, roots: 3 }
+    return { far: [100, 101, 1], density: 1, sides: 5, rings: 7, branchRings: 4, maxStrands: 3, roots: 3 }
 }
 
 /** Scale every length of a spec (positions, radii, leaf size, trunk). */
@@ -481,6 +483,9 @@ export function buildShape(name, seed, lod) {
     }
     const leaves = scatterLeaves(spec, rand, lod.density * size ** LEAF_COUNT_EXP)
     addCurls(leaves, CURLS[spec.kind], seed * 31 + 5)
+    // Which strokes a distant crown gives up first (LEAF_LOD in PictorialTrees):
+    // an even spread, since they were scattered in random order. Curls stay.
+    leaves.forEach((l, i) => { l.rank = l.rnd >= 1 ? 0 : (i + 0.5) / leaves.length })
     return {
         name,
         kind: spec.kind,

@@ -28,7 +28,7 @@
 import * as THREE from 'three'
 import {
     Fn, float, vec3, vec4, uniform, normalWorld, positionWorld, diffuseColor, max, mix,
-    getDistanceAttenuation, cameraPosition, normalize, pow
+    getDistanceAttenuation, cameraPosition, normalize, pow, varying
 } from 'three/tsl'
 import { propLightsNode } from './StylizedPropMaterial.js'
 import { curveDrop } from './CurvedWorld.js'
@@ -137,6 +137,63 @@ export function updateDefaultLighting() {
     for (; i < MAX_POINT_LIGHTS; i++) pointSlots[i].color.value.setRGB(0, 0, 0)
 }
 
+/** The adopted point lights at a (bent) world position with normal N. */
+function pointIrradiance(N, position) {
+    let sum = vec3(0)
+    for (const slot of pointSlots) {
+        // Positions are BENT (CurvedWorld lowers every vertex with its
+        // distance to the player), so the light is bent the same way, or
+        // the campfire's pool would rise off the ground as you walk away.
+        // curveK is per scene: 0, no bend, in the flat ones.
+        const lightPos = slot.position.sub(vec3(0, curveDrop(slot.position.xz), 0))
+        const toLight = lightPos.sub(position)
+        const dist = toLight.length()
+        const attenuation = getDistanceAttenuation({
+            lightDistance: dist,
+            cutoffDistance: slot.distance,
+            decayExponent: slot.decay
+        })
+        sum = sum.add(slot.color.mul(attenuation)
+            .mul(max(N.dot(toLight.div(max(dist, 1e-4))), 0)))
+    }
+    return sum
+}
+
+/**
+ * The same model for FLAT cards: one normal, one place and one colour for the
+ * whole quad, so all of it is worked out in the VERTEX stage and the fragment
+ * only multiplies by the shadow. For the tree leaves, whose quads pile up
+ * several deep: evaluated per pixel they were half of a phone's frame.
+ *
+ * @param {THREE.NodeMaterial} material  a Lambert node material; sets its
+ *   outputNode (colorNode is not read)
+ * @param {object} card
+ * @param {Node<vec3>} card.albedo    vertex-stage colour
+ * @param {Node<vec3>} card.normal    vertex-stage world normal, unit
+ * @param {Node<vec3>} card.position  vertex-stage world position, NOT bent
+ */
+export function applyCardLighting(material, { albedo, normal, position }) {
+    material.lightsNode = propLightsNode
+
+    const shadow = float(1).toVar()
+    if (REAL_SHADOWS_SUPPORTED) {
+        material.receivedShadowNode = Fn(([s]) => {
+            shadow.mulAssign(s.r)
+            return float(1)
+        })
+    }
+
+    const bent = position.sub(vec3(0, curveDrop(position.xz), 0))
+    const base = albedo.mul(1 / Math.PI)
+    const sun = varying(base.mul(sunRadiance).mul(max(normal.dot(sunDirection), 0)))
+    const rest = varying(base.mul(ambientIrradiance
+        .add(mix(hemiGround, hemiSky, normal.y.mul(0.5).add(0.5)))
+        .add(pointIrradiance(normal, bent))))
+
+    material.outputNode = Fn(() => vec4(sun.mul(shadow).add(rest), diffuseColor.a))()
+    return material
+}
+
 /**
  * Light `material` with the default model. Its colour inputs (map, color,
  * colorNode, alpha test, skinning...) are untouched: the output reads them
@@ -177,22 +234,7 @@ export function applyDefaultLighting(material, { lawn = null } = {}) {
         }
         const irradiance = direct.add(indirect).toVar()
 
-        for (const slot of pointSlots) {
-            // positionWorld is BENT (CurvedWorld lowers every vertex with its
-            // distance to the player), so the light is bent the same way, or
-            // the campfire's pool would rise off the ground as you walk away.
-            // curveK is per scene: 0, no bend, in the flat ones.
-            const lightPos = slot.position.sub(vec3(0, curveDrop(slot.position.xz), 0))
-            const toLight = lightPos.sub(positionWorld)
-            const dist = toLight.length()
-            const attenuation = getDistanceAttenuation({
-                lightDistance: dist,
-                cutoffDistance: slot.distance,
-                decayExponent: slot.decay
-            })
-            irradiance.addAssign(slot.color.mul(attenuation)
-                .mul(max(N.dot(toLight.div(max(dist, 1e-4))), 0)))
-        }
+        irradiance.addAssign(pointIrradiance(N, positionWorld))
 
         let rgb = diffuseColor.rgb.mul(irradiance).mul(1 / Math.PI)
         if (lawn) {
