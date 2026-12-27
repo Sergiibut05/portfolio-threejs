@@ -566,9 +566,9 @@ export default class SitPoints {
         character.setSitting(true, point.recline)
 
         if (instant) {
-            // teleportTo() takes the FLOOR height and adds the capsule offset
-            // and a settle margin itself, so work backwards through both.
-            character.teleportTo(x, targetY - character.capsuleCenterY - 0.15, z, yaw)
+            // teleportTo() takes the FLOOR height and adds the capsule offset.
+            // Margin 0: a seat is not the floor, he must not be put on it.
+            character.teleportTo(x, targetY - character.capsuleCenterY, z, yaw, 0)
             this._enter = null
             return
         }

@@ -951,10 +951,8 @@ export default class Character {
      * @param {number} z world Z
      * @param {number} [yaw] facing after the jump
      * @param {number} [settleMargin] how far ABOVE the floor to drop the
-     *   capsule, for physics to resolve on the next step. Pass 0 where nothing
-     *   will resolve it — during the frisbee session movement is locked for
-     *   the whole round, so the default margin would leave the player hovering
-     *   15cm over the pitch for as long as it lasts.
+     *   capsule before it is put down on whatever is there (_landNow). Pass 0
+     *   for exactly this height, floor or not: a seat, the frisbee pitch.
      */
     teleportTo(x, groundY, z, yaw, settleMargin = 0.15) {
         this.position.set(x, groundY + this.capsuleCenterY + settleMargin, z)
@@ -967,12 +965,36 @@ export default class Character {
                 { x: this.position.x, y: this.position.y, z: this.position.z }, true
             )
         }
+        if (settleMargin > 0) this._landNow()
         this.container.position.copy(this.position)
         if (yaw !== undefined) this.container.rotation.y = yaw
         this.previousPosition.copy(this.position)
         this._strideAcc = 0
         this._strideFresh = true
         this._resetLocomotion()
+    }
+
+    /**
+     * Put him down right away, where the fall would have left him. The fall
+     * itself needs him unlocked, and most teleports keep him locked until the
+     * iris has opened: he hung in the air in full view and then dropped.
+     * If there is no floor within reach, gravity takes it from there.
+     */
+    _landNow() {
+        const { world, RAPIER } = this.physics
+        if (!this.rigidBody || !this.collider || !world || !RAPIER) return
+        // The capsule swept down, and not the controller: that one stumbles on
+        // colliders switched off this very frame (the beach court's).
+        const reach = 1
+        const hit = world.castShape(this.position, this.collider.rotation(), { x: 0, y: -1, z: 0 },
+            this.collider.shape, 0, reach, false, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined,
+            this.collider, this.rigidBody, (c) => c.isEnabled())
+        if (!hit || hit.time_of_impact <= 0) return
+        // The controller keeps its own hair's breadth from the floor.
+        this.position.y -= Math.max(0, hit.time_of_impact - this.characterController.offset())
+        this.rigidBody.setTranslation({ x: this.position.x, y: this.position.y, z: this.position.z }, true)
+        this.isGrounded = true
+        this._settling = false
     }
 
     /**

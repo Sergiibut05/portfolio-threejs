@@ -76,6 +76,33 @@ function seeded(seed) {
     }
 }
 
+/**
+ * Lays a leaf over the rim of a pot. The pot is a full block up to its rim, a
+ * little fatter than it is; whatever falls inside is pushed out from a point
+ * under the rim, so neighbours stay neighbours and the leaf bends over the
+ * edge in one piece. Near the stem it may start lower, down in the soil.
+ */
+function drape({ u, n }, rim, radius, soil) {
+    const GAP = 0.02, R = radius + GAP
+    const hub = { r: radius - 0.05, y: rim - 0.05 }
+    return (v) => {
+        const dx = v.x - u, dz = v.z - n, r = Math.hypot(dx, dz)
+        const top = THREE.MathUtils.lerp(soil, rim + GAP, THREE.MathUtils.smoothstep(r, radius * 0.25, radius * 0.6))
+        if (r >= R || v.y >= top) return
+        if (r <= hub.r) { v.y = top; return }
+        // Along the ray from the hub to the edge of the block, corner rounded.
+        const a = Math.atan2(Math.max(v.y - hub.y, 0), r - hub.r)
+        const e = 4, w = R - hub.r, h = rim + GAP - hub.y
+        const far = (Math.abs(Math.cos(a) / w) ** e + Math.abs(Math.sin(a) / h) ** e) ** (-1 / e)
+        if (v.y < hub.y) { v.x = u + dx / r * R; v.z = n + dz / r * R; return }
+        if (Math.hypot(r - hub.r, v.y - hub.y) >= far) return
+        const out = hub.r + far * Math.cos(a)
+        v.x = u + dx / r * out
+        v.z = n + dz / r * out
+        v.y = hub.y + far * Math.sin(a)
+    }
+}
+
 export default class HousePlants {
     constructor() {
         this.experience = new Experience()
@@ -184,8 +211,9 @@ export default class HousePlants {
         this._put(new THREE.SphereGeometry(r, 9, 6), matrix, (x, y, z) => YELLOW(0.45 - 0.5 * z / r), moves)
     }
 
-    /** A plump leaf along local +y, folded a little on its rib and curling back. */
-    _leaf(matrix, length, width, { curl = 0.5, dark = 0, ...moves } = {}) {
+    /** A plump leaf along local +y, folded a little on its rib and curling back.
+     *  `over`: what it has to pass over instead of through (see drape). */
+    _leaf(matrix, length, width, { curl = 0.5, dark = 0, over, ...moves } = {}) {
         const ROWS = 5, pos = [], index = []
         for (let j = 0; j <= ROWS; j++) {
             const t = j / ROWS
@@ -202,6 +230,13 @@ export default class HousePlants {
         const g = new THREE.BufferGeometry()
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
         g.setIndex(index)
+        if (over) {
+            const p = g.attributes.position, back = matrix.clone().invert(), v = V()
+            for (let i = 0; i < p.count; i++) {
+                over(v.fromBufferAttribute(p, i).applyMatrix4(matrix))
+                p.setXYZ(i, ...v.applyMatrix4(back).toArray())
+            }
+        }
         g.computeVertexNormals()
         this._put(g, matrix, (x, y, z, i) => LEAF(dark + 0.62 - 0.45 * Math.floor(i / 3) / ROWS + (i % 3 === 1 ? 0.1 : 0)), moves)
     }
@@ -232,6 +267,7 @@ export default class HousePlants {
             [0.136, 0.226, 0.85], [0.164, 0.234, 0.5], [0.174, 0.255, 0.28], [0.17, 0.28, 0.12], [0.156, 0.288, 0.05], [0.142, 0.28, 0.4], [0.138, 0.25, 0.9]
         ], { h: 0.262, r: 0.14 })
         const foot = V(TALL.u, y + 0.255, TALL.n)
+        const over = drape(TALL, y + 0.288, 0.174, y + 0.255)
         // Around the foot, wide leaves that hide the soil: some stand among the
         // stems, the rest hang over the rim.
         for (let i = 0; i < 17; i++) {
@@ -239,7 +275,7 @@ export default class HousePlants {
             const out = V(Math.cos(a), 0, Math.sin(a))
             this._leaf(lay(foot.clone().addScaledVector(out, 0.02 + 0.03 * tier), out.clone().add(V(0, [2.6, 1.3, 0.7][tier], 0)), UP.clone().addScaledVector(out, -0.6)),
                 [0.25, 0.23, 0.17][tier] + 0.02 * this.random(), [0.115, 0.12, 0.11][tier],
-                { curl: [0.7, 1.1, 1.45][tier], dark: 0.12 * tier + 0.14 * this.random(), sway: (k) => 0.008 * (Math.floor(k / 3) / 5) ** 2, phase: a })
+                { over, curl: [0.7, 1.1, 1.45][tier], dark: 0.12 * tier + 0.14 * this.random(), sway: (k) => 0.008 * (Math.floor(k / 3) / 5) ** 2, phase: a })
         }
         // [across, out of the wall, height over the soil, size, kind]
         const heads = [
@@ -276,6 +312,7 @@ export default class HousePlants {
             [0.166, 0.178, 0.8], [0.18, 0.185, 0.45], [0.186, 0.2, 0.25], [0.18, 0.217, 0.1], [0.166, 0.22, 0.05], [0.154, 0.21, 0.5], [0.15, 0.19, 0.9]
         ], { h: 0.2, r: 0.152 })
         const heart = V(BUSHY.u, y + 0.215, BUSHY.n), size = V(0.18, 0.19, 0.175)
+        const over = drape(BUSHY, y + 0.22, 0.186, y + 0.2)
         this._put(new THREE.SphereGeometry(1, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.6).scale(size.x * 0.86, size.y * 0.84, size.z * 0.86),
             at(...heart.toArray()), (x, yy) => LEAF(0.95 - yy * 1.6))
         const LEAVES = 46
@@ -286,7 +323,7 @@ export default class HousePlants {
             const down = V(Math.cos(a) * h, -flat, Math.sin(a) * h)       // away from the top
             const seat = heart.clone().add(normal.clone().multiply(size).multiplyScalar(0.84)).addScaledVector(down, -0.035)
             this._leaf(lay(seat, down.addScaledVector(normal, 0.55), normal), 0.088 + 0.02 * this.random(), 0.072,
-                { curl: 0.6, dark: 0.16 - 0.24 * h + 0.16 * this.random(), sway: 0.004 * (h + 0.3), phase: a })
+                { over, curl: 0.6, dark: 0.16 - 0.24 * h + 0.16 * this.random(), sway: 0.004 * (h + 0.3), phase: a })
         }
         // Directions out of the cushion [across, up, out], size, kind.
         const heads = [

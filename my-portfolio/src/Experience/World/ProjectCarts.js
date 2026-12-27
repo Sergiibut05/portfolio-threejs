@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { dFdx, dFdy, float, floor, fract, mix, select, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
+import { dFdx, dFdy, float, floor, fract, mix, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import Experience from '../Experience.js'
 import i18n from '../Utils/i18n.js'
 import { t } from '../Utils/gameText.js'
@@ -88,7 +88,7 @@ function headroomLift(map) {
  */
 const PLANE_NAMES = ['cart1', 'cart2', 'cart3']
 const SLATS = 14
-const TURN_TIME = 0.95            // s, for one stand
+const TURN_TIME = 1.15            // s, for one stand
 const TURN_DELAY = 0.2            // s, from one stand to the next
 const TURN_ORDER = [1, 0, 2]      // from the bridge inwards
 const SLAT_SPREAD = 0.45          // share of the turn between the first slat and the last
@@ -193,7 +193,7 @@ export default class ProjectCarts {
             // shader rebuild and no second material, just one float a frame.
             // How FAR 1 reaches is per-page, measured from the picture.
             const lift = uniform(0)
-            const page = this._pageMaterial(this.pages[0][index], lift)
+            const page = this._pageMaterial(this.pages[0][index], this._after(0)[index], lift)
             plane.material?.dispose?.()
             plane.material = page.material
             plane.castShadow = false
@@ -266,10 +266,16 @@ export default class ProjectCarts {
      * one picture to the next like a prism seen from the front -- the old face
      * narrows as the new one opens beside it, both darker the more they are
      * turned away.
+     *
+     * `from` and `to` must never hold the same picture when the shader is
+     * built: three knows a texture node by its texture, takes the two for one,
+     * and from then on `to` cannot be changed -- the slats turned showing the
+     * old picture and the new one popped in at the end. So at rest `to` already
+     * waits with the next collection.
      */
-    _pageMaterial({ map, gain }, lift) {
-        const from = texture(map), to = texture(map)
-        const uFrom = uniform(gain), uTo = uniform(gain), turn = uniform(0)
+    _pageMaterial(now, next, lift) {
+        const from = texture(now.map), to = texture(next.map)
+        const uFrom = uniform(now.gain), uTo = uniform(next.gain), turn = uniform(0)
 
         const at = uv()
         const dx = dFdx(at), dy = dFdy(at)      // of the whole picture: a slat's own jump at its edges
@@ -285,9 +291,15 @@ export default class ProjectCarts {
             .mul(mix(dayNightTint, vec3(uGain), lift))
             .mul(facing.mul(0.6).add(0.4))
         const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide })
-        material.colorNode = vec4(select(x.lessThan(edge),
+        material.name = 'ProjectPage'
+        // How much of the pixel the new face covers, and not a hard cut: a slat
+        // that has barely started is thinner than a pixel and broke into dashes.
+        const pixel = dx.x.abs().add(dy.x.abs()).mul(SLATS).clamp(1e-4, 1)
+        const covered = (at) => floor(at).mul(edge.oneMinus()).add(fract(at).sub(edge).max(0))
+        const blend = covered(x.add(pixel.mul(0.5))).sub(covered(x.sub(pixel.mul(0.5)))).div(pixel).clamp(0, 1)
+        material.colorNode = vec4(mix(
             face(from, x.div(edge.max(1e-3)), wide, uFrom),
-            face(to, x.sub(edge).div(edge.oneMinus().max(1e-3)), opening, uTo)), 1)
+            face(to, x.sub(edge).div(edge.oneMinus().max(1e-3)), opening, uTo), blend), 1)
         return { material, from, to, uFrom, uTo, turn }
     }
 
@@ -374,6 +386,11 @@ export default class ProjectCarts {
         this._turnTo((this.collection + 1) % this.pages.length)
     }
 
+    /** The pages that come after a collection. */
+    _after(collection) {
+        return this.pages[(collection + 1) % this.pages.length]
+    }
+
     _turnTo(collection) {
         this.collection = collection
         this._turning = 0
@@ -398,9 +415,12 @@ export default class ProjectCarts {
             this.labels.turn(index, before + (k < 1 ? k * k * (3 - 2 * k) : 1))
         }
         if (!done) return
-        for (const { page } of this.carts) {
+        const next = this._after(this.collection)
+        for (const { page, index } of this.carts) {
             page.from.value = page.to.value
             page.uFrom.value = page.uTo.value
+            page.to.value = next[index].map
+            page.uTo.value = next[index].gain
             page.turn.value = 0
         }
         this._turns = before + 1
