@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ignoreAO } from './aoMask.js'
+import Experience from '../Experience.js'
 import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
 
 /**
@@ -49,10 +50,15 @@ const _scale = new THREE.Vector3()
 
 /** Height of the blob decals above the ground: just over the grass tufts. */
 const BLOB_LIFT = 0.14
+/** Half the span over which the ground's slope is read for the character's. */
+const SLOPE_SPAN = 0.3
+const UP = new THREE.Vector3(0, 1, 0)
+const _normal = new THREE.Vector3()
 
 export default class FakeShadow {
     constructor(scene) {
         this.scene = scene
+        this._experience = new Experience()
         this.texture = createShadowTexture()
         this.characterMesh = null
         this.treeMeshes = []
@@ -148,7 +154,21 @@ export default class FakeShadow {
     updateCharacter(position, capsuleCenterY) {
         if (!this.characterMesh || !position) return
         const groundY = position.y - capsuleCenterY + BLOB_LIFT
-        this.characterMesh.position.set(position.x, groundY, position.z)
+        const { x, z } = position
+        this.characterMesh.position.set(x, groundY, z)
+
+        // Laid along the ground: flat, its uphill half went under the dune.
+        // Off the island (indoors) there is no height, and it stays level.
+        const world = this._experience.world
+        const h = (px, pz) => world?.groundHeightAt?.(px, pz) ?? NaN
+        const sx = (h(x + SLOPE_SPAN, z) - h(x - SLOPE_SPAN, z)) / (2 * SLOPE_SPAN)
+        const sz = (h(x, z + SLOPE_SPAN) - h(x, z - SLOPE_SPAN)) / (2 * SLOPE_SPAN)
+        const slope = Math.hypot(sx, sz)
+        if (slope > 0.01 && slope < 1) {
+            this.characterMesh.quaternion.setFromUnitVectors(UP, _normal.set(-sx, 1, -sz).normalize())
+        } else {
+            this.characterMesh.quaternion.identity()
+        }
     }
 
     dispose() {

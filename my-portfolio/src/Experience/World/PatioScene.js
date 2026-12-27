@@ -25,6 +25,8 @@ import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { vec4 } from 'three/tsl'
 import Floor, { createDefaultFloorUniforms } from './scene/Floor.js'
 import { createFloorColorNode } from './TSL/FloorShader.js'
+import { dressSandCastle } from './scene/SandCastle.js'
+import { fitBeachGround } from './scene/BeachGround.js'
 import { dayNightLitTint } from './DayNight.js'
 import GrassBorders from './scene/GrassBorders.js'
 import CliffWalls from './scene/CliffWalls.js'
@@ -126,8 +128,9 @@ export default class PatioScene {
         material.colorNode = createFloorColorNode(this.floorUniforms, { mode: 'dirt' })
             .mul(vec4(dayNightLitTint, 1.0))
         mesh.material?.dispose?.()
-        mesh.material = material
-        mesh.castShadow = false
+        mesh.material = meshName === 'castle' ? dressSandCastle(mesh, material) : material
+        // The castle stands up from the sand: its shadow is half of what shows it.
+        mesh.castShadow = meshName === 'castle'
         mesh.receiveShadow = true
     }
 
@@ -503,6 +506,8 @@ export default class PatioScene {
         for (const entry of this.colliderBodies) {
             const collider = entry.collider
             if (!collider?.setEnabled || collider.isEnabled?.() === false) continue
+            // The ground is never in the way, whatever its bounds say.
+            if (entry.mesh?.userData.walkable) continue
             const geometry = entry.mesh?.geometry
             if (!geometry) continue
             entry.mesh.updateWorldMatrix(true, false)
@@ -641,13 +646,15 @@ export default class PatioScene {
             meshes.push(wall)
         }
 
+        const walkable = fitBeachGround(meshes, this.pieces.floor)
+
         // Time-budgeted background scheduler (4 ms per setTimeout tick).
         // Unlike rAF-based chunking, this does NOT compete with the render
         // loop for the browser's single animation frame slot.
         const spy = this.experience.loadSpy
         spy?.mark(`  colliders del patio: ${meshes.length} mallas, empieza`)
         let worst = 0, worstName = ''
-        chunkedInBackground(meshes, 4, (mesh) => {
+        chunkedInBackground(walkable, 4, (mesh) => {
             if (!spy) { this._createConvexCollider(mesh); return }
             // A per-tick budget cannot split ONE item, so the number that
             // matters is the slowest single mesh, not the budget.

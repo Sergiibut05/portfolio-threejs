@@ -1,0 +1,98 @@
+/* The note in the bottle (BottleModal.js): a sheet that unrolls between two
+   curls of paper. The sheet scrolls if it must; the buttons never move. */
+.fz-modal.fz-bottle { width: min(480px, 100%); }
+
+.fz-bottle .fz-modal-title { margin: 2px 40px 14px; font-size: 25px; text-wrap: balance; }
+
+.fz-bottle .fz-modal-body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.fz-bottle-sheet {
+    --curl: 15px;
+    position: relative;
+    display: flex;
+    min-height: 0;
+    margin: 0 4px 18px;
+    padding: calc(var(--curl) * 0.6) 0;
+}
+
+.fz-bottle-paper {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 9px;
+    padding: 24px 24px 20px;
+    background:
+        linear-gradient(180deg, rgba(150, 104, 52, 0.2), transparent 16px, transparent calc(100% - 16px), rgba(150, 104, 52, 0.16)),
+        linear-gradient(100deg, #f8e6c1 0%, #fff5dc 22%, #fdf0d2 70%, #f3dcb0 100%);
+    color: #5a4128;
+}
+
+/* The curls, a little wider than the sheet. */
+.fz-bottle-sheet::before,
+.fz-bottle-sheet::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    right: 0;
+    height: var(--curl);
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffaea 0%, #fbe9c4 48%, #dcb77d 100%);
+    box-shadow: 0 3px 6px rgba(110, 74, 34, 0.2);
+}
+.fz-bottle-sheet::before { top: 0; }
+.fz-bottle-sheet::after { bottom: 0; }
+
+.fz-bottle-text {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.55;
+    text-align: left;
+    text-wrap: pretty;
+}
+
+.fz-bottle-sign {
+    margin: 10px 0 0;
+    font-family: var(--fz-font-title);
+    font-size: 19px;
+    font-weight: 600;
+    text-align: right;
+    color: #b0663f;
+}
+
+.fz-bottle .fz-btn-row { flex: 0 0 auto; flex-wrap: nowrap; margin: 0; }
+.fz-bottle .fz-btn { flex: 1 1 auto; padding-inline: 16px; }
+
+.fz-modal-overlay.is-open .fz-bottle-paper { animation: fz-bottle-open 0.55s 0.12s cubic-bezier(0.3, 0.9, 0.3, 1) backwards; }
+.fz-modal-overlay.is-open .fz-bottle-sheet::after { animation: fz-bottle-roll 0.55s 0.12s cubic-bezier(0.3, 0.9, 0.3, 1) backwards; }
+@keyframes fz-bottle-open { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@keyframes fz-bottle-roll { from { bottom: calc(100% - var(--curl) * 1.8); } to { bottom: 0; } }
+
+/* An upright phone: one button above the other. */
+@media (max-width: 460px) {
+    .fz-bottle .fz-modal-title { font-size: 23px; }
+    .fz-bottle-paper { padding: 22px 18px 18px; }
+    .fz-bottle-text { font-size: 17px; }
+    .fz-bottle .fz-btn-row { flex-direction: column; gap: 10px; }
+    .fz-bottle .fz-btn { flex: 0 0 auto; }
+}
+
+/* A phone on its side (see landscape.css, which this has to outrank). */
+@media (max-height: 500px) and (min-width: 560px) {
+    .fz-modal-overlay .fz-modal.fz-bottle { width: min(580px, 100%); }
+    .fz-modal-overlay .fz-bottle .fz-modal-title { margin-bottom: 8px; }
+    .fz-bottle-sheet { --curl: 13px; margin-bottom: 12px; }
+    .fz-bottle-paper { padding: 16px 22px 12px; }
+    .fz-bottle-text { font-size: 16.5px; line-height: 1.45; }
+    .fz-bottle-sign { margin-top: 4px; font-size: 17px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fz-modal-overlay.is-open .fz-bottle-paper,
+    .fz-modal-overlay.is-open .fz-bottle-sheet::after { animation: none; }
+}

@@ -119,6 +119,18 @@ Una sola malla (`scene/River.js`) para el río y el mar. `TSL/StylizedWaterShade
 - Carteles (`POSTS`): uno solo con cinco flechas quedaba demasiado grande y cargado; tres por cartel, poste de 1,66 m. Cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`turn`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
 - Ambos esperan a `postModel` y `tinyAtlas` (llegan tarde). Sus colliders están excluidos del brazo de la cámara orbital en `Camera._orbitFilter`: un poste nuevo hay que añadirlo ahí.
 
+## Playa
+
+Franja andable x −12,1..13,5 · z 35,1..49,1. El centro (x −5..7, z 38,5..45) es del voleibol: vacío, y nada alto al sur, por donde mira su cámara.
+
+- **Suelo físico** (`scene/BeachGround.js`): la losa de `Collaiders.glb` es plana y los pies se hundían hasta 34 cm en la duna. Se recorta bajo la playa (`RECT`) y se pone una rejilla que sigue a `floor.heightAt` (el suelo DIBUJADO; desde fuera, `world.groundHeightAt(x, z)`), 1,25 cm por debajo como en el resto de la isla. Si cambia el suelo de la playa, se adapta sola. Un collider que sea suelo lleva `userData.walkable`, o `suspendCollidersIn` lo apaga y el jugador cae.
+- Cuesta abajo el paso pide la bajada de la arena (`Character._downhillStep`): pidiendo 0 iba a saltitos. Tras `teleportTo` la gravedad sigue hasta tocar (`_settling`): Rapier da por apoyado a ~5 cm y se quedaba en el aire. Huellas y sombra de mancha se inclinan con el suelo.
+- **Orilla** (`BeachFinds.js`, formas en `scene/SeaShells.js`): la lista `FINDS` manda; en grupitos con huecos. Un draw con sus sombras de contacto, antes que el agua. Los troncos no chocan.
+- **Castillo** (`scene/SandCastle.js`): el volumen va pintado (`aOpen`, horneado al cargar), porque de noche casi toda la luz es ambiental y las caras se igualaban. Bandera, puerta y estrella se colocan sobre la geometría: comprobarlas si se reexporta `beach-things.glb`.
+- **Cangrejos** (`Crabs.js`): un `SkinnedMesh` para los tres. Un estado solo mueve metas de muelles (`CHANNELS`), nunca la pose: así cualquiera corta a otro sin saltos. No esquivan objetos: sus zonas (`LEFT`, `RIGHT`) deben quedar despejadas.
+- **Botella** (`BeachBottle.js`, `ui/BottleModal.js`): `_waterAt` repite en CPU el `level` de `TSL/SeaWaves.js`; si cambia uno, cambiar el otro. Cada nota (`game.bottle.notes`) cuenta algo que existe en el mundo: si se quita, quitar su nota.
+- **Antorchas** (`BeachTorches.js`): sin PointLight; la luz de la arena está pintada y sigue la duna. Un `vec4` (`uLit`) lleva las cuatro: con más hay que cambiarlo. Van con `lampFactor`, como las farolas.
+
 ## Móvil girado (pantalla ancha y baja)
 
 - Se juega en vertical y en horizontal: todo panel o cartel nuevo se mira en 393×740, 852×393 y 667×331. Las reglas `max-width` NO cogen el móvil girado (es ancho).

@@ -68,6 +68,7 @@ export default class River {
         const up = new THREE.Vector3(0, 1, 0).applyMatrix4(toLocal)
             .sub(new THREE.Vector3().applyMatrix4(toLocal))
         const waves = createSeaWaves(this.uniforms, up)
+        this.waves = waves      // the map tool draws this water with its own material
         mat.positionNode = waves.positionNode
 
         // writesDepth: false -- the water has depthWrite off just above, so it

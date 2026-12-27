@@ -75,7 +75,7 @@ await page.evaluate(async ({ x, z, size, tile }) => {
     const gone = [w.patioScene.pieces.blackCave?.root, w.character?.container, w.grass?.mesh, w.ball?.mesh, w.ball?.group, w.frisbeeMinigame?.dog?.group]
     for (const o of scene.children) {
         const named = o.name || ''
-        if (/^(CharacterContainer|DogCompanion|MusicNotes|Footprints|FootDust|Grass|BorderTufts|Colliders|sit-proxy|StringLights)/.test(named)) gone.push(o)
+        if (/^(CharacterContainer|DogCompanion|MusicNotes|Footprints|FootDust|Grass|BorderTufts|Colliders|sit-proxy|StringLights|Crabs|CrabShadows|BeachTorches|BeachBottle)/.test(named)) gone.push(o)
         if (/^StaticPiece:interior/.test(named)) gone.push(o)
         const m = o.material
         // Sky, sprites, glows, the pools of light and the wind.
@@ -97,7 +97,11 @@ await page.evaluate(async ({ x, z, size, tile }) => {
     const { createStylizedWaterNode } = await import('/Experience/World/TSL/StylizedWaterShader.js')
     water.fragmentNode = null
     water.fog = false
-    water.colorNode = createStylizedWaterNode(river.uniforms)
+    const { dayNightTint } = await import('/Experience/World/DayNight.js')
+    water.colorNode = createStylizedWaterNode(river.uniforms, river.waves, dayNightTint)
+    // Between two waves: the shore where it is most of the time.
+    river.uniforms.uWaveRun.value = 0
+    river.uniforms.uWaveHeight.value = 0
     river.uniforms.uCamXZ.value.set(x + size / 2, z + size / 2)
     river.uniforms.uStreakStrength.value = 0
     river.waterMesh.material = water

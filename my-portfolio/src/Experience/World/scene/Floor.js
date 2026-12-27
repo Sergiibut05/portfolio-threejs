@@ -519,6 +519,8 @@ export default class Floor {
             }
         }
 
+        this._heights = { data: height, N, toTx, toTz }
+
         // B: the mask blurred over about EDGE_BLUR_METRES -- how far inside
         // the lawn a point is. 0.5 on the edge itself, 1 well inside. The
         // palette bake uses it to let the tones settle into one before the
@@ -565,6 +567,21 @@ export default class Floor {
         }
         console.log(`🌿 Grass field ${N}x${N} in ${(performance.now() - t0).toFixed(0)} ms`)
         return this.grassField
+    }
+
+    /**
+     * Height of the DRAWN ground at world (x, z), without the planet's curve.
+     * Bilinear on the ~20 cm grid; null off the island.
+     */
+    heightAt(x, z) {
+        const g = this._heights
+        if (!g) return null
+        const { data, N } = g
+        const fx = THREE.MathUtils.clamp(g.toTx(x), 0, N - 1.001), fz = THREE.MathUtils.clamp(g.toTz(z), 0, N - 1.001)
+        const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * N + i
+        const a = data[k], b = data[k + 1], c = data[k + N], d = data[k + N + 1]
+        if (Math.min(a, b, c, d) < -999) return null
+        return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
     }
 
     /** Re-create the grass-floor material with the current slabs config. */

@@ -7,6 +7,9 @@ import {
 import Experience from '../Experience.js'
 import { ignoreAO } from './aoMask.js'
 
+/** Print height over sloping ground: clears the bumps between height samples. */
+const SLOPE_LIFT = 0.03
+
 /**
  * Footprints — Animal-Crossing style prints the character leaves on dirt/sand.
  *
@@ -14,7 +17,7 @@ import { ignoreAO } from './aoMask.js'
  * 1 draw call for every print in the world. CPU work is a single tiny buffer
  * write per footstep (~2-4 times/second while walking on dirt).
  *
- *   - Per instance: vec4 (x, y, z, yaw) + float birthTime.
+ *   - Per instance: vec4 (x, y, z, yaw) + vec4 (birthTime, slopeX, slopeZ, -).
  *   - Shape: procedural SDF (sole + heel ellipses) — no texture asset.
  *   - Look: subtle multiplicative-style darkening (translucent dark quad).
  *   - Fade: quick pop-in, slow fade-out — 100% on GPU from age. Recycled
@@ -48,12 +51,14 @@ export default class Footprints {
     _build() {
         // Instance data
         this._posArr = new Float32Array(this.capacity * 4)      // x, y, z, yaw
-        this._birthArr = new Float32Array(this.capacity).fill(-1e9)
+        this._stateArr = new Float32Array(this.capacity * 4)    // birth, slope x, slope z
+        for (let i = 0; i < this.capacity; i++) this._stateArr[i * 4] = -1e9
         this._posBuf = instancedArray(this._posArr, 'vec4')
-        this._birthBuf = instancedArray(this._birthArr, 'float')
+        this._stateBuf = instancedArray(this._stateArr, 'vec4')
 
         const d = this._posBuf.toAttribute()
-        const birth = this._birthBuf.toAttribute()
+        const state = this._stateBuf.toAttribute()
+        const birth = state.x
 
         // Flat unit quad, rotated per-instance around Y by the stored yaw.
         const geo = new THREE.PlaneGeometry(1, 1)
@@ -74,7 +79,13 @@ export default class Footprints {
         // No depth write means no say over ambient occlusion -- it abstains
         // rather than overriding what is behind it. See aoMask.js.
         ignoreAO(material)
-        material.positionNode = vec3(d.x.add(wx), d.y, d.z.add(wz))
+        // Tilted with the ground: laid flat on the beach's dune, half of the
+        // print was under the sand and the other half in the air.
+        material.positionNode = vec3(
+            d.x.add(wx),
+            d.y.add(wx.mul(state.y)).add(wz.mul(state.z)),
+            d.z.add(wz)
+        )
 
         // ── Shape: sole + heel ellipses (SDF union) in quad UV space ──
         // NOTE: rotateX(-π/2) maps UV +v to local -Z (backward), so the sole
@@ -111,13 +122,25 @@ export default class Footprints {
     stamp(x, y, z, yaw) {
         const i = this._next
         this._next = (this._next + 1) % this.capacity
+        const world = this.experience.world
+        // Off the island: NaN, which fails the test below.
+        const h = (px, pz) => world?.groundHeightAt?.(px, pz) ?? NaN
+        const e = 0.12
+        const sx = (h(x + e, z) - h(x - e, z)) / (2 * e)
+        const sz = (h(x, z + e) - h(x, z - e)) / (2 * e)
+        // On a slope the foot is not at the height of the body's centre, so the
+        // print takes the drawn ground's own; level ground keeps `y`, which is
+        // also right on the pitch, that sits above the floor.
+        const tilted = Math.hypot(sx, sz) > 0.03
         this._posArr[i * 4 + 0] = x
-        this._posArr[i * 4 + 1] = y
+        this._posArr[i * 4 + 1] = tilted ? h(x, z) + SLOPE_LIFT : y
         this._posArr[i * 4 + 2] = z
         this._posArr[i * 4 + 3] = yaw
-        this._birthArr[i] = this.experience.time.elapsed * 0.001
+        this._stateArr[i * 4 + 0] = this.experience.time.elapsed * 0.001
+        this._stateArr[i * 4 + 1] = tilted ? sx : 0
+        this._stateArr[i * 4 + 2] = tilted ? sz : 0
         this._posBuf.value.needsUpdate = true
-        this._birthBuf.value.needsUpdate = true
+        this._stateBuf.value.needsUpdate = true
     }
 
     update() {

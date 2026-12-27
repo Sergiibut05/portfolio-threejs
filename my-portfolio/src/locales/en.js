@@ -558,6 +558,32 @@ export default {
             subjectFallback: 'New message'
         },
 
+        bottle: {
+            title: 'A message in a bottle',
+            sign: 'Sergii',
+            reply: 'Write back',
+            back: 'Return it to the sea',
+            notes: {
+                hello: 'I left this bottle on the shore in case someone came by, and here ' +
+                    'you are. If you feel like sharing an idea, a project or just saying ' +
+                    'hi, write to me. It would make my day.',
+                night: 'Stay until it gets dark and walk over to the campfire: the string ' +
+                    'lights come on and fireflies drift over the grass.',
+                dog: 'The dog by the frisbee field is not just there for show. Throw the ' +
+                    'disc and watch how fast it runs after it.',
+                computer: 'Wondering how all of this is made? Go into the house and walk ' +
+                    'up to the computer: I explain it there, piece by piece.',
+                hum: 'Try doing nothing for a little while. Let go of the controls, wait a ' +
+                    'few seconds and watch: someone starts humming.',
+                crabs: 'The crabs on this beach are very shy. Run at them and they hide in ' +
+                    'the sand, so take it slowly.',
+                sea: 'Come back to this shore at night and watch the water for a moment: ' +
+                    'every wave brings a little blue light.',
+                ball: 'There is a football and a goal on the other side of the bridge. ' +
+                    'Nobody keeps score, but every goal gets confetti.'
+            }
+        },
+
         computer: {
             quickBio: 'Quick bio',
             fullBio: 'Full bio',

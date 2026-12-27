@@ -17,6 +17,10 @@ import Ball from './Ball.js'
 import StreetLamps from './StreetLamps.js'
 import StringLights from './StringLights.js'
 import SignPost from './SignPost.js'
+import BeachFinds from './BeachFinds.js'
+import Crabs from './Crabs.js'
+import BeachBottle from './BeachBottle.js'
+import BeachTorches from './BeachTorches.js'
 import HouseWindows from './HouseWindows.js'
 import ScoreboardScreen from './ScoreboardScreen.js'
 import ScoreboardInteractive from './ScoreboardInteractive.js'
@@ -224,6 +228,11 @@ export default class World {
         this.streetLamps = new StreetLamps() // pole lights (glow + fireflies at night)
         this.stringLights = new StringLights() // garlands over the campfire
         this.signPost = new SignPost() // which way everything is, by the house
+        // The beach: what the sea leaves, who lives there and its lights.
+        this.beachFinds = new BeachFinds()
+        this.crabs = new Crabs()
+        this.beachBottle = new BeachBottle()
+        this.beachTorches = new BeachTorches()
         this.houseWindows = new HouseWindows() // panes: black by day, lit at night
         // Live ranking screens. Both boards ship in InfoBoard.glb: the
         // pitch one ('scoreboard') and the beach one ('scoreboard.001'),
@@ -473,6 +482,11 @@ export default class World {
         return floor?.isDirtAt?.(x, z) ?? false
     }
 
+    /** Height of the drawn ground at (x, z), or null off the island. */
+    groundHeightAt(x, z) {
+        return this.patioScene?.pieces?.floor?.heightAt?.(x, z) ?? null
+    }
+
     /** Called by Character each stride; only stamps when the spot is dirt. */
     stampFootprint(x, y, z, yaw) {
         if (!this.footprints) return
@@ -636,6 +650,10 @@ export default class World {
         }
         this.stringLights?.update()
         this.signPost?.update()
+        this.beachFinds?.update()
+        this.crabs?.update()
+        this.beachBottle?.update()
+        this.beachTorches?.update()
         if (this.scoreboardScreen) {
             this.scoreboardScreen.update()
         }

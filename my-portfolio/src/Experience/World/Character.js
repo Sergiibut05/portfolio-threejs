@@ -3,6 +3,7 @@ import Experience from '../Experience.js'
 import { applyDefaultLighting } from './scene/DefaultLighting.js'
 import { keyboardTaken } from '../Utils/keyboardOwners.js'
 import { socialAreaOwnsArrows } from './SocialArea.js'
+import { onBeachGround } from './scene/BeachGround.js'
 import { deriveIdleClips } from './CharacterClips.js'
 
 /**
@@ -958,6 +959,9 @@ export default class Character {
     teleportTo(x, groundY, z, yaw, settleMargin = 0.15) {
         this.position.set(x, groundY + this.capsuleCenterY + settleMargin, z)
         this.verticalVelocity = 0
+        // The controller calls him grounded from the snap distance (~5 cm up),
+        // and grounded asks for no movement: he hung there until he walked.
+        this._settling = settleMargin > 0
         if (this.rigidBody) {
             this.rigidBody.setTranslation(
                 { x: this.position.x, y: this.position.y, z: this.position.z }, true
@@ -1206,6 +1210,31 @@ export default class Character {
         c.y += dy * (1 - Math.pow(1 - VISUAL_Y_FACTOR, Math.min(dt, 0.1) * 60))
     }
 
+    /**
+     * How far the ground drops under a grounded step of (dx, dz); 0 on the flat.
+     *
+     * Asking for a level step down a slope launches him off it: snap-to-ground
+     * misses most of those, so he hopped down the dune in little falls, up to
+     * 12 cm in the air, and every frame off the ground restarts the stride
+     * (prints, dust and footstep sound). Following the slope keeps him on it.
+     * Exactly 0 on level ground, which is what keeps the flat free of tremble,
+     * and only on the beach: elsewhere the collider is flat under the drawn
+     * bumps, and the drawn slope would push him into it.
+     */
+    _downhillStep(dx, dz) {
+        const dist = Math.hypot(dx, dz)
+        const world = this.experience.world
+        if (dist < 1e-5 || this.planarLock || !world?.groundHeightAt) return 0
+        if (!onBeachGround(this.position.x, this.position.z)) return 0
+        const here = world.groundHeightAt(this.position.x, this.position.z)
+        const next = world.groundHeightAt(this.position.x + dx, this.position.z + dz)
+        if (here == null || next == null) return 0
+        // Standing on something else (a deckchair's edge, the castle): not this ground's slope.
+        if (Math.abs(this.position.y - this.capsuleCenterY - here) > 0.15) return 0
+        const drop = next - here
+        return drop < -0.02 * dist ? Math.max(drop, -dist) : 0
+    }
+
     // ─── Main update ────────────────────────────────────────────────────
 
     update() {
@@ -1394,7 +1423,8 @@ export default class Character {
             // The one frame after stepping off a ledge still asks for zero,
             // because isGrounded is last frame's answer. That is 16 ms of hang
             // before gravity takes over, and it is not visible.
-            if (this.isGrounded) this.verticalVelocity = 0
+            const grounded = this.isGrounded && !this._settling
+            if (grounded) this.verticalVelocity = 0
             else this.verticalVelocity += this.gravity * dt
 
             // Where the step goes. Free roaming moves along the FACING, which
@@ -1412,12 +1442,14 @@ export default class Character {
 
             const desired = {
                 x: vx * dt,
-                y: this.isGrounded ? 0 : this.verticalVelocity * dt,
+                y: grounded ? this._downhillStep(vx * dt, vz * dt) : this.verticalVelocity * dt,
                 z: vz * dt
             }
 
             this.characterController.computeColliderMovement(this.collider, desired)
             const corrected = this.characterController.computedMovement()
+            // The floor stopped the fall: he is down.
+            if (this._settling && desired.y < 0 && corrected.y > desired.y * 0.5) this._settling = false
 
             const cur = this.rigidBody.translation()
             const next = {

@@ -373,6 +373,34 @@ export default {
             subjectFallback: 'Nuevo mensaje'
         },
 
+        // La botella de la orilla (BottleModal.js). Una nota cada vez, y todas
+        // cuentan algo que en la isla pasa de verdad.
+        bottle: {
+            title: 'Un mensaje en una botella',
+            sign: 'Sergii',
+            reply: 'Escribir una respuesta',
+            back: 'Devolverla al mar',
+            notes: {
+                hello: 'Dejé esta botella en la orilla por si alguien pasaba por aquí, ' +
+                    'y has pasado tú. Si te apetece contarme una idea, un proyecto o ' +
+                    'solo saludar, escríbeme. Me hará mucha ilusión.',
+                night: 'Quédate hasta que anochezca y acércate a la hoguera: se encienden ' +
+                    'las guirnaldas y salen luciérnagas entre la hierba.',
+                dog: 'El perro del campo de frisbee no está ahí de adorno. Lánzale el ' +
+                    'disco y verás cómo sale corriendo a por él.',
+                computer: '¿Te preguntas cómo está hecho todo esto? Entra en casa y ' +
+                    'acércate al ordenador: ahí te lo cuento, pieza a pieza.',
+                hum: 'Prueba a no hacer nada un ratito. Suelta los controles, espera ' +
+                    'unos segundos y fíjate: hay quien se pone a tararear.',
+                crabs: 'Los cangrejos de esta playa son muy tímidos. Si corres hacia ' +
+                    'ellos se esconden en la arena, así que acércate despacio.',
+                sea: 'Vuelve a esta orilla cuando sea de noche y mira el agua un momento: ' +
+                    'cada ola trae un poco de luz azul.',
+                ball: 'Al otro lado del puente hay un balón y una portería. Nadie lleva ' +
+                    'la cuenta de los goles, pero todos se celebran con confeti.'
+            }
+        },
+
         computer: {
             quickBio: 'Bio rápida',
             fullBio: 'Bio completa',
