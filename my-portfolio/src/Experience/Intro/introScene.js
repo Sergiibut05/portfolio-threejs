@@ -6,7 +6,8 @@
  * keeps no state between frames, so any frame can be drawn on its own. The
  * one thing that is not fixed is WHEN the dog throws. He sits with the disc in
  * his mouth until `release(t)`, which is how the animation covers a load of
- * any length without looking like it is waiting for one.
+ * any length without looking like it is waiting for one. `hold(t)` brings the
+ * whole drawing gently to a stop first, for work that would freeze it.
  *
  * Units: the composition lives in its own space (about 1600 x 1050, origin in
  * the middle) and `resize` decides how many pixels one unit is.
@@ -33,8 +34,10 @@ const FLY_FROM = 0.3, FLY_TO = 1.72, PEEK = 2.0, CATCH = 2.72
 const NEVER = 1e6
 /** When the disc appears again, on its way to him. */
 export const RETURN = CATCH - 0.5
-/** From here on he is just holding it, and the throw can come at any time. */
-export const REST = CATCH + 0.55
+/** From here on he is just holding it. */
+const REST = CATCH + 0.55
+/** The catch has died away by CALM + SETTLE: the soonest everything can be still. */
+const CALM = CATCH + 0.72, SETTLE = 0.4
 const WINDUP = 0.22
 /** Seconds after the throw: the disc fills the screen / the last ring is out. */
 export const COVERED = 0.46, OPENED = 1.14
@@ -66,7 +69,7 @@ export function createIntroScene(ctx, images) {
     let halfW = 1, halfH = 1    // the screen, in units
     let points = []             // the vine, evenly spaced
     let leaves = [], letters = []
-    let windAt = NEVER, throwAt = NEVER
+    let calmAt = NEVER, windAt = NEVER, throwAt = NEVER
 
     // ── Layout ───────────────────────────────────────────────────────────
 
@@ -151,6 +154,9 @@ export function createIntroScene(ctx, images) {
     }
     const inbound = (t) => bezier([halfW + 200, -520], [860, -560], [460, -430], MOUTH, clamp((t - RETURN) / (CATCH - RETURN)))
 
+    /** What moves only to look alive: 1 as he waits, 0 once held. */
+    const life = (t) => 1 - smooth(calmAt, calmAt + SETTLE, t)
+
     // ── Drawing ──────────────────────────────────────────────────────────
 
     function outline(left, right, color) {
@@ -198,7 +204,7 @@ export function createIntroScene(ctx, images) {
         const u = t - CATCH - hypot(L.x - DOG.x, L.y + 200) * .0003
         let y = u > 0 ? -exp(-u * 6) * sin(u * 18) * 20 : 0
         const w = t - CATCH - 1.6 - (L.x + 400) * .0008 - L.row * .12
-        if (w > 0) y -= 17 * lift * sin(min(1, (w % 2.5) / .36) * PI) * (1 - smooth(windAt, throwAt, t))
+        if (w > 0) y -= 17 * lift * life(t) * sin(min(1, (w % 2.5) / .36) * PI) * (1 - smooth(windAt, throwAt, t))
         return y
     }
 
@@ -275,7 +281,7 @@ export function createIntroScene(ctx, images) {
         const [x, y, a] = vine(leaf.s), heading = a - leaf.side * leaf.angle
         g.save()
         g.translate(x, y)
-        g.rotate(heading + (1 - e) * leaf.side * .9 + sin(t * 2.2 + leaf.seed * 20) * .045 + gust(t - leaf.seed * .05) * (.6 + leaf.seed))
+        g.rotate(heading + (1 - e) * leaf.side * .9 + sin(t * 2.2 + leaf.seed * 20) * .045 * life(t) + gust(t - leaf.seed * .05) * (.6 + leaf.seed))
         g.strokeStyle = VINE; g.lineWidth = 7 * min(1, e); g.lineCap = 'round'
         g.beginPath(); g.moveTo(0, 0); g.lineTo(26 * e, 0); g.stroke()
         g.translate(20 * e, 0)
@@ -351,8 +357,8 @@ export function createIntroScene(ctx, images) {
     function drawLooseLeaves(t) {
         LOOSE_LEAVES.forEach(([x, y, tone, delay], i) => {
             const u = t - CATCH - delay
-            if (u <= 0 || u > 1.3) return
-            const e = min(1, u * 8) * (1 - smooth(1, 1.3, u))
+            if (u <= 0 || u > .98) return
+            const e = min(1, u * 8) * (1 - smooth(.7, .98, u))
             g.save()
             g.translate(x + sin(u * 5 + i) * 46, y - 60 * sin(min(1, u * 2.4) * PI) + 230 * u * u + 60 * u)
             g.rotate(sin(u * 5 + i) * .8 + i)
@@ -375,15 +381,16 @@ export function createIntroScene(ctx, images) {
 
         let y = lerp(330, 138, spring(t - PEEK, 14, 9))
         y = lerp(y + crouch * 46, 0, up) - (u > 0 ? exp(-u * 6.5) * sin(u * 15) * 62 : 0)
-        y += 5 * sin(u * 3.1) * smooth(.6, 1.4, u) * (1 - wind)                // breathing
+        y += 5 * sin(u * 3.1) * smooth(.6, 1.4, u) * life(t) * (1 - wind)                // breathing
         y += wind * (1 - flick) * 40 - flick * (1 - settle * flick) * 26
 
         let head = .15 * smooth(CATCH - .36, CATCH - .2, t) * (1 - smooth(CATCH, CATCH + .12, t))
         if (t < CATCH - .3) head += .1 * sin((t - PEEK) * 7) * (1 - up)
-        if (u > 0) head += exp(-u * 7) * sin(u * 19) * .13 + .045 * sin(u * 8.5) * smooth(.3, .5, u) * (1 - wind)
+        if (u > 0) head += exp(-u * 7) * sin(u * 19) * .13 + .045 * sin(u * 8.5) * smooth(.3, .5, u) * life(t) * (1 - wind)
         head += -.16 * wind * (1 - flick) + .16 * flick * (1 - settle)
 
-        const blink = u > .4 ? 1 - abs(((u - .4) % 2.7 - .12) / .07) : 0
+        // The last one is him coming back to life, right before the throw.
+        const blink = max(u > .4 ? (1 - abs(((u - .4) % 2.7 - .12) / .07)) * life(t) : 0, 1 - abs((t - windAt - .07) / .06))
         const lid = max(1 - abs((t - PEEK - .3) / .06), blink, u > 0 && u < .16 ? 1 : 0, 0)
         const eye = () => {
             g.save()
@@ -502,6 +509,10 @@ export function createIntroScene(ctx, images) {
     return {
         resize,
         draw,
+        /** Come to a stop, from `t` or as soon as the catch allows. */
+        hold(t) { if (calmAt === NEVER) calmAt = max(t, CALM) },
+        /** From here until the throw every frame is the same. */
+        get stillAt() { return calmAt + SETTLE },
         /** Let go, at `t` or as soon as he has had the disc for a moment. */
         release(t) {
             if (throwAt !== NEVER) return

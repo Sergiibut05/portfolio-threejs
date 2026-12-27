@@ -13,7 +13,7 @@ import { IS_WEBKIT } from '../Utils/DeviceCaps.js'
  *   ready     loaded, can start
  *   drawing   the first frame is on its way to the screen
  *   returning the disc is on its way back to the dog
- *   resting   the dog has the disc; nothing big moves until throwDisc()
+ *   still     after hold(): nothing moves until throwDisc(), so nothing can stutter
  *   thrown    it has left his mouth
  *   covered   the disc fills the screen: the world may start drawing again
  *   done      the last ring is out and the canvas is empty
@@ -123,6 +123,12 @@ export default class Intro {
         if (!await this.until('ready', 1500)) return false
         this._tell({ type: 'start' })
         return this.until('drawing', 1500)
+    }
+
+    /** Bring the drawing to a stop; resolves when it is safe to freeze it. */
+    hold(limit = 8000) {
+        this._tell({ type: 'hold' })
+        return this.until('still', limit)
     }
 
     throwDisc() {

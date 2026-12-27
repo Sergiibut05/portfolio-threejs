@@ -401,12 +401,14 @@ export default class Floor {
             field ? textureNode(field.texture, uv()).r.max(-1) : float(0))
         material.fragmentNode = vec4(sRGBTransferOETF(grassPalette(this.uniforms, at, inside)), ground)
         this._grassBake = { target, material, quad: new THREE.QuadMesh(material) }
-        this._renderGrassBake()
-        // Kept only where the panel can ask for a re-bake.
-        if (!this.debug?.active) {
-            material.dispose()
-            this._grassBake.quad = null
-        }
+        this.experience.whenGpuIsFree(() => {
+            this._renderGrassBake()
+            // Kept only where the panel can ask for a re-bake.
+            if (!this.debug?.active) {
+                material.dispose()
+                this._grassBake.quad = null
+            }
+        })
         return true
     }
 

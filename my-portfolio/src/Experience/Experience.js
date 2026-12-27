@@ -474,9 +474,12 @@ export default class Experience {
         // not care that this thread has stopped.
         //
         // Where the intro is drawn by this same thread, the flight goes first
-        // and the work starts with the dog already waiting: a stall in mid-air
-        // is a frozen disc.
-        if (playing && intro.onPage) await intro.until('resting', 8000)
+        // and the work starts with the picture already still: a stall in
+        // mid-air is a frozen disc.
+        if (playing && intro.onPage) await intro.hold()
+        // On a worker it flies on meanwhile, but with the same GPU: whatever
+        // building wants to draw waits too.
+        if (playing) this._gpuLater = []
         await this.world.build()
         this.loadSpy?.mark('mundo construido (tras el boton)')
 
@@ -494,8 +497,11 @@ export default class Experience {
         this.renderer.setIrisTransitionEnabled(!playing)
         this.renderer.setIrisTransitionSize(0.0)
         // Compiling stalls the GPU, and the intro is drawn with that same GPU:
-        // wait for the dog to have the disc, when a stall has little to stop.
-        if (playing) await intro.until('resting', 8000)
+        // bring the picture to a stop first. A freeze only shows in what moves.
+        if (playing) await intro.hold()
+        const later = this._gpuLater
+        this._gpuLater = null
+        later?.forEach((draw) => draw())
         await this.warmUpBehindIris()
 
         // Put the camera exactly where it belongs, in one step, while the
@@ -534,6 +540,22 @@ export default class Experience {
         if (window.location.hash.includes('spy')) this.frameSpy.start()
     }
 
+    /** Submitted is not finished: a queue still compiling would eat the throw. */
+    _gpuDone(limit = 1500) {
+        const queue = this.renderer.instance?.backend?.device?.queue
+        if (!queue?.onSubmittedWorkDone) return Promise.resolve()
+        return Promise.race([
+            queue.onSubmittedWorkDone().catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, limit))
+        ])
+    }
+
+    /** Draw now, or once the intro is still if it is in mid-air. */
+    whenGpuIsFree(draw) {
+        if (this._gpuLater) this._gpuLater.push(draw)
+        else draw()
+    }
+
     /**
      * The dog throws the disc at the camera and its last ring opens onto the
      * island. The intro's canvas is cut through there, so what shows is the
@@ -550,6 +572,7 @@ export default class Experience {
         // And then stop drawing it again until the disc fills the screen, so
         // the throw has the whole GPU to itself.
         this._sceneCovered = true
+        await this._gpuDone()
         this.bootScreen?.classList.add('is-open')
         intro.throwDisc()
         await intro.until('covered', 3000)

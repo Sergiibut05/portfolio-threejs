@@ -1,4 +1,4 @@
-import { createIntroScene, RETURN, REST, COVERED, OPENED } from './introScene.js'
+import { createIntroScene, RETURN, COVERED, OPENED } from './introScene.js'
 
 const nextFrame = globalThis.requestAnimationFrame
     ? (f) => globalThis.requestAnimationFrame(f)
@@ -17,7 +17,7 @@ async function load(name) {
  * with a canvas.
  *
  * @param {(message: object) => void} post
- * @returns the actions it takes: init, resize, start, release, stop
+ * @returns the actions it takes: init, resize, start, hold, release, stop
  */
 export function createIntroPlayer(post) {
     let scene = null, canvas = null
@@ -35,11 +35,14 @@ export function createIntroPlayer(post) {
         // A long frame is a hitch, not elapsed time: hold, never jump.
         if (last !== null) time += Math.min(Math.max(now - last, 0), 40) / 1000
         last = now
-        scene.draw(time)
+        // Still: the picture is already up, and the GPU has work to do.
+        const still = time >= scene.stillAt && time < scene.throwAt - 1
+        if (!still || !told.has('still')) scene.draw(time)
 
         tell('drawing', time)
         if (time >= RETURN) tell('returning', time - RETURN)
-        if (time >= REST) tell('resting')
+        // A few frames in, so that the still picture has reached the screen.
+        if (time >= scene.stillAt + 0.05) tell('still')
         if (time >= scene.throwAt) tell('thrown', time - scene.throwAt)
         if (time >= scene.throwAt + COVERED) tell('covered')
         if (time > scene.throwAt + OPENED) { tell('done'); return }
@@ -68,6 +71,7 @@ export function createIntroPlayer(post) {
             if (last !== null) scene.draw(time)
         },
         start() { nextFrame(frame) },
+        hold() { scene.hold(time) },
         release() { scene.release(time) },
         stop() { stopped = true }
     }
