@@ -1182,18 +1182,34 @@ function limb(points, sides = 4) {
     return g
 }
 
+/** The body, before it is drawn out behind. */
+const EGG = { rx: 0.112, ry: 0.105, rz: 0.128, y: 0.055 }
+
+/**
+ * Half the body's width at (y, z): what a folded wing lies on. Towards the
+ * outline it stops narrowing, so the tip of a wing stands free of the body
+ * instead of wrapping round it.
+ */
+function flank(y, z) {
+    // Undo what buildBird does to the egg, from the back forward.
+    const back = z < 0 ? (Math.sqrt(1 - 0.4 * z / EGG.rz) - 1) / 0.2 : 0
+    const w = z < 0 ? back : z / EGG.rz
+    const h = (y - EGG.y - 0.03 * back * back) / (1 - 0.12 * back) / EGG.ry
+    return EGG.rx * Math.sqrt(1 - Math.min(0.66, h * h + w * w)) * (1 - 0.22 * Math.min(1, back * back))
+}
+
 function buildBird(parts, b) {
     const coat = new THREE.Color(b.coat), belly = new THREE.Color(b.belly), dark = new THREE.Color(b.wing)
     const c = new THREE.Color()
 
     // The body: an egg lying down, full in the chest and drawn out behind.
-    const egg = ball(0.112, 0.105, 0.128, 14, 9)
+    const egg = ball(EGG.rx, EGG.ry, EGG.rz, 14, 9)
     const p = egg.attributes.position
     for (let i = 0; i < p.count; i++) {
-        const z = p.getZ(i), back = Math.max(0, -z) / 0.128
+        const z = p.getZ(i), back = Math.max(0, -z) / EGG.rz
         p.setXYZ(i, p.getX(i) * (1 - 0.22 * back * back), p.getY(i) * (1 - 0.12 * back) + 0.03 * back * back, z * (1 + 0.1 * back))
     }
-    egg.translate(0, 0.055, 0)
+    egg.translate(0, EGG.y, 0)
     parts.add(egg, b.body, (x, y, z) => c.copy(coat).lerp(belly, 1 - smoothstep(y - z * 0.42, -0.012, 0.03)))
 
     // The head sits in it with no neck to speak of.
@@ -1221,12 +1237,19 @@ function buildBird(parts, b) {
     }
 
     b.wings.forEach((wing) => {
-        // A leaf, its root forward: length back, width up, bulging out.
-        const leaf = ball(0.017, 0.05, 0.078, 8, 7)
+        // A leaf, its root forward: length back, width up. Not flat: it is
+        // laid on the flank as it is folded, so it hugs the body all over
+        // (flat, the belly came out through it); spread, that is its camber.
+        const leaf = ball(1, 0.05, 0.078, 10, 9)
         const q = leaf.attributes.position
+        const unfold = wing.folded.clone().invert()
         for (let i = 0; i < q.count; i++) {
             const t = (0.078 - q.getZ(i)) / 0.156              // 0 root, 1 tip
-            q.setXYZ(i, q.getX(i), q.getY(i) * (1.12 - 0.5 * t * t) - 0.012 * t, q.getZ(i) - 0.058)
+            const plump = q.getX(i) * wing.side                // out of the body, -1..1
+            _p.set(0, q.getY(i) * (1.12 - 0.5 * t * t) - 0.012 * t, q.getZ(i) - 0.058).applyQuaternion(wing.folded).add(wing.home)
+            _p.x = wing.side * (flank(_p.y, _p.z) + 0.003 + plump * (plump > 0 ? 0.017 : 0.006))
+            _p.sub(wing.home).applyQuaternion(unfold)
+            q.setXYZ(i, _p.x, _p.y, _p.z)
         }
         parts.add(leaf, wing, (x, y, z) => c.copy(coat).lerp(dark, smoothstep(-z, 0.015, 0.075)))
     })
