@@ -90,12 +90,10 @@ export default class Camera {
         this.canvas = this.experience.canvas
         this.debug = this.experience.debug
 
-        // Two FOVs (hand-tuned on device): the world keeps a tight lens, while
-        // the frisbee minigame goes wide on mobile so the narrow portrait screen
-        // still shows the whole field.
+        // Two FOVs (hand-tuned on device): the world keeps a tight lens; the
+        // minigames have their own, by screen shape (_frameMinigames).
         this.isMobile = this.checkIfMobile()
         this.baseFov = this.isMobile ? 30 : 35        // world / follow
-        this.minigameFov = this.isMobile ? 59 : 35    // frisbee aim, flight & cinematics
         // Follow-mode FOV offset (e.g. SocialArea's subtle zoom-in sets −4);
         // lerped toward baseFov + offset every follow frame.
         this.zoomFovOffset = 0
@@ -110,23 +108,18 @@ export default class Camera {
         // captured token is stale (lets one shot cancel a previous one cleanly).
         this._cineToken = 0
 
-        // frisbeeAim camera tuning (mobile values hand-tuned on device).
-        this.aimBehindDist = this.isMobile ? 3.9 : 4.6
-        this.aimHeight = this.isMobile ? 0.65 : 0.2
-        this.aimLookHeight = this.isMobile ? 0.4 : 0.1
+        // Frisbee and beach framing: minigameFov, aim*, flight*, focusFov.
+        this._frameMinigames()
         this.aimLerp = 0.15
 
         // frisbeeFlight camera tuning — camera stays near character
-        this.flightForwardNudge = this.isMobile ? 3.0 : 2.0
         // The forward nudge eases in after a short delay: on a fast release the
         // camera must NOT overtake the disc (it forced an ugly look-back flip).
         this.flightNudgeDelay = 0.25
         this.flightNudgeRamp = 0.6
-        this.flightHeight = this.isMobile ? 1.15 : 1.6
         this.flightPosLerp = 0.06
         this.flightLookLerp = 0.1
         this.flightFovMin = 22
-        this.flightFovMax = this.minigameFov
         this.flightZoomDist = 30
         this.flightExtraZoomTime = 2.0
         this.flightExtraZoomFov = 14
@@ -136,7 +129,6 @@ export default class Camera {
         // focus — fixed side-on framing for the beach minigame. Targets are
         // pushed in by BeachMinigame each frame; the lerp does the rest, so the
         // entry/exit transition is free.
-        this.focusFov = this.isMobile ? 52 : 40
         this.focusLerp = 0.09
         this._focusPos = new THREE.Vector3()
         this._focusLook = new THREE.Vector3()
@@ -1022,7 +1014,31 @@ export default class Camera {
         this.controls.enabled = false
     }
 
+    /**
+     * The minigames' framing depends on the SHAPE of the screen, not on it
+     * being a phone. Upright, the frisbee needs a wide lens or the narrow
+     * screen loses the sides of the field; on its side the same lens showed
+     * 100 degrees across and made everybody tiny. Between the two shapes the
+     * values blend, so turning the phone mid-game never lands on a bad one.
+     */
+    _frameMinigames() {
+        const wide = this.isMobile
+            ? THREE.MathUtils.smoothstep(this.sizes.width / this.sizes.height, 0.75, 1.5) : 1
+        const pick = (upright, landscape) => THREE.MathUtils.lerp(upright, landscape, wide)
+        this.minigameFov = pick(59, 35)          // aim, flight and cinematics
+        this.aimBehindDist = pick(3.9, 4.6)
+        this.aimHeight = pick(0.65, 0.2)
+        this.aimLookHeight = pick(0.4, 0.1)
+        this.flightForwardNudge = pick(3.0, 2.0)
+        this.flightHeight = pick(1.15, 1.6)
+        this.flightFovMax = this.minigameFov
+        this.focusFov = pick(52, 40)             // beach, side on
+    }
+
     resize() {
+        this._frameMinigames()
+        // Aim and cinematics set the lens once; the other modes ease to it.
+        if (this.mode === 'frisbeeAim' || this.mode === 'cinematic') this.instance.fov = this.minigameFov
         this.instance.aspect = this.sizes.width / this.sizes.height
         this.instance.updateProjectionMatrix()
     }

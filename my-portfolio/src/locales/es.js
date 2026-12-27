@@ -230,13 +230,13 @@ export default {
             boardFooter: 'Top 5 · Frisbee',
             tutorial: {
                 aimTitle: 'Apuntar',
-                aimBody: 'Mueve con {move} para apuntar al objetivo. {press} para ' +
+                aimBody: 'Mueve con {move} para apuntar al objetivo; después, {press} para ' +
                     'fijar la puntería.',
                 curveTitle: 'Curva',
                 curveBody: 'Después inclina el disco con {move} para curvar el ' +
                     'lanzamiento: rodea y revienta el globo de camino a la diana.',
                 powerTitle: 'Fuerza',
-                powerBody: 'Una barra oscila sola. {press} en el momento justo para ' +
+                powerBody: 'Una barra oscila sola: {press} en el momento justo para ' +
                     'fijar la fuerza y lanzar. ¡Más fuerza, más lejos!'
             }
         },
@@ -357,6 +357,8 @@ export default {
             emailLabel: 'Tu email',
             messageLabel: 'Mensaje',
             emptyMessage: 'Escribe un mensaje antes de enviar.',
+            sending: 'Enviando…',
+            sent: '¡Mensaje enviado!',
             thanks: 'Gracias por escribir. Te responderé pronto.',
             visitor: 'Visitante del portfolio',
             subtitle: '¿Trabajamos juntos? Cuéntame tu idea y te respondo pronto.',

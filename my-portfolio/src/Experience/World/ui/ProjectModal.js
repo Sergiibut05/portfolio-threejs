@@ -139,6 +139,10 @@ export default class ProjectModal {
         this.content.scrollTop = 0
 
         // Hero: the framed screenshot.
+        // Captures and text are two blocks: side by side on a phone in landscape.
+        const visual = _el('div', 'fz-proj-visual')
+        const text = _el('div', 'fz-proj-text')
+        this.content.append(visual, text)
         const hero = _el('div', 'fz-proj-hero')
         const img = _el('img', 'fz-proj-img')
         img.src = project.image || project.spread?.image
@@ -150,7 +154,7 @@ export default class ProjectModal {
         // Which of the two collections it belongs to, in its colour.
         flag.textContent = i18n.t(this._kind === 'ai' ? 'overview.projects.groupAi' : 'overview.projects.groupApps')
         flag.classList.toggle('fz-proj-flag--ai', this._kind === 'ai')
-        this.content.appendChild(hero)
+        visual.appendChild(hero)
 
         // Gallery: when there's a second capture it becomes a thumbnail strip
         // that swaps the hero (a lone image dangling at the bottom read badly).
@@ -186,26 +190,26 @@ export default class ProjectModal {
                 thumbs.appendChild(b)
                 return b
             })
-            this.content.appendChild(thumbs)
+            visual.appendChild(thumbs)
         }
 
         // Not over the screenshot: it covered the page's own title.
-        this.content.appendChild(flag)
+        text.appendChild(flag)
 
         const title = _el('h2', 'fz-proj-title')
         title.textContent = project.title
-        this.content.appendChild(title)
+        text.appendChild(title)
 
         const tagline = _el('p', 'fz-proj-tagline')
         tagline.textContent = project.tagline
-        this.content.appendChild(tagline)
+        text.appendChild(tagline)
 
         // Highlights — check icons scan far better than plain dots.
         const highlights = project.highlights || []
         if (highlights.length) {
             const hlLabel = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
             hlLabel.textContent = t('project.highlights')
-            this.content.appendChild(hlLabel)
+            text.appendChild(hlLabel)
         }
 
         for (const h of highlights) {
@@ -216,20 +220,20 @@ export default class ProjectModal {
             txt.innerHTML = _richText(h)
             row.appendChild(ic)
             row.appendChild(txt)
-            this.content.appendChild(row)
+            text.appendChild(row)
         }
 
         if (project.stack?.length) {
             const label = _el('div', 'fz-proj-kicker fz-proj-kicker--section')
             label.textContent = t('project.stack')
-            this.content.appendChild(label)
+            text.appendChild(label)
             const chips = _el('div', 'fz-chips fz-proj-chips')
             for (const s of project.stack) {
                 const chip = _el('span', 'fz-chip')
                 chip.textContent = s
                 chips.appendChild(chip)
             }
-            this.content.appendChild(chips)
+            text.appendChild(chips)
         }
 
         // CTAs live in the fixed footer — always visible, no scrolling needed.

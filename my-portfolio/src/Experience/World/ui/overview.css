@@ -2795,6 +2795,29 @@ body.ov-page .cloud-transition {
     }
 }
 
+/* ═══ A phone on its side ═════════════════════════════════════════════════
+   Stacked, the character filled the first screen and the name was below it.
+   There is width for both: back to name and character side by side, sized by
+   the height. min-width keeps out an upright phone with its keyboard open. */
+@media (max-height: 500px) and (min-width: 560px) {
+    .ov-hero {
+        padding-top: calc(var(--ov-bar-h, 71px) + 4px);
+        padding-bottom: 20px;
+    }
+    .ov-hero-inner {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        column-gap: 24px;
+        align-items: center;
+    }
+    .ov-hero-text { display: block; }
+    .ov-name { max-width: 7ch; margin: 0; font-size: clamp(44px, 17vh, 68px); text-align: left; }
+    .ov-role { margin-top: 10px; text-align: left; }
+    .ov-cta-row { margin-top: 18px; }
+    .ov-cta-row .ov-btn { flex: 0 1 auto; min-height: 46px; padding: 10px 22px; }
+    .ov-portal { order: 0; width: auto; height: calc(100vh - var(--ov-bar-h, 71px) - 30px); max-width: 100%; }
+    .ov-section { padding-block: clamp(44px, 12vh, 60px); }
+}
+
 /* ═══ Reduced motion ══════════════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
     .ov-dash rect,

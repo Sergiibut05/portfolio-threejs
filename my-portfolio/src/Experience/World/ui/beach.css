@@ -210,7 +210,8 @@
 }
 
 @media (max-width: 520px) {
-    .fz-beach-banner { padding: 10px 20px; top: 20%; }
+    /* Never over the wind gauge, which starts below the notch. */
+    .fz-beach-banner { padding: 10px 20px; top: max(20%, calc(env(safe-area-inset-top) + 114px)); }
     .fz-beach-banner-text { font-size: 15px; }
     .fz-beach-banner-arrows { font-size: 22px; }
 }

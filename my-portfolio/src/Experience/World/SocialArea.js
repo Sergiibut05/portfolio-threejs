@@ -411,6 +411,7 @@ export default class SocialArea {
             camera.zoomFovOffset = 0
             // Ease back out, mirroring how it eased in.
             if (camera.mode === 'focus') camera.releaseFocus()
+            camera._frameMinigames()   // give the beach its lens back
         }
         this.focused = null
         this._hidePill()
@@ -446,6 +447,8 @@ export default class SocialArea {
     _updateCamera() {
         const camera = this.experience.camera
         if (!camera || camera.mode !== 'focus') return
+        // Turning the phone put the beach's lens back (Camera.resize).
+        camera.focusFov = this.viewFov
 
         const aspect = camera.instance.aspect || 1
         const halfFov = THREE.MathUtils.degToRad(camera.focusFov * 0.5)

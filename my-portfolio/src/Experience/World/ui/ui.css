@@ -536,6 +536,8 @@
 
 .fz-btn-row {
     display: flex;
+    /* Three buttons do not fit across an upright phone: "Leave" was off it. */
+    flex-wrap: wrap;
     gap: 12px;
     justify-content: center;
     margin-top: 6px;

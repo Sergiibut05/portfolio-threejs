@@ -418,13 +418,13 @@ export default {
             boardFooter: 'Top 5 · Frisbee',
             tutorial: {
                 aimTitle: 'Aim',
-                aimBody: 'Move with {move} to line up the target. {press} to lock ' +
+                aimBody: 'Move with {move} to line up the target, then {press} to lock ' +
                     'your aim.',
                 curveTitle: 'Curve',
                 curveBody: 'Then tilt the disc with {move} to bend the throw: swing ' +
                     'around and pop the balloon on the way to the target.',
                 powerTitle: 'Power',
-                powerBody: 'A bar swings on its own. {press} at the right moment to ' +
+                powerBody: 'A bar swings on its own: {press} at the right moment to ' +
                     'lock the power and throw. More power, more distance!'
             }
         },
@@ -542,6 +542,8 @@ export default {
             emailLabel: 'Your email',
             messageLabel: 'Message',
             emptyMessage: 'Write a message before sending.',
+            sending: 'Sending…',
+            sent: 'Message sent!',
             thanks: 'Thanks for writing. I will get back to you soon.',
             visitor: 'Portfolio visitor',
             subtitle: 'Fancy working together? Tell me your idea and I will get back to you.',

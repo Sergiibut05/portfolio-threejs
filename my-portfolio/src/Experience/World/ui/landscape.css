@@ -1,0 +1,276 @@
+/* ═══ A phone on its side ═════════════════════════════════════════════════
+   The island is played like this, and it is a wide screen barely 300-390px
+   tall. The panels were columns made for a phone held upright: here the title
+   and the tabs took the height and the buttons ended up below the fold. So in
+   this shape everything goes ACROSS: tabs or title at the left, content at the
+   right with the whole height, buttons always in sight.
+
+   min-width keeps out an upright phone whose keyboard is open (Android
+   shrinks the page: short, but still narrow).
+
+   The map lays itself out in map.css; the projects panel shares this file. */
+@media (max-height: 500px) and (min-width: 560px) {
+    /* ── Every panel ──────────────────────────────────────────────────── */
+    .fz-modal-overlay {
+        padding: max(10px, env(safe-area-inset-top))
+            max(14px, env(safe-area-inset-right))
+            max(10px, env(safe-area-inset-bottom))
+            max(14px, env(safe-area-inset-left));
+    }
+
+    .fz-modal-overlay .fz-modal,
+    .fz-modal-overlay .fz-modal--lg {
+        width: min(600px, 100%);
+        padding: 16px 22px 16px;
+    }
+
+    .fz-modal-overlay .fz-modal-title {
+        margin: 0 44px 2px;
+        font-size: 22px;
+        text-align: center;
+    }
+    .fz-modal-overlay .fz-modal-subtitle {
+        margin: 0 44px 10px;
+        font-size: 14.5px;
+        line-height: 1.35;
+        text-align: center;
+    }
+    .fz-modal-overlay .fz-modal-close { top: 8px; right: 8px; z-index: 1; width: 40px; height: 40px; }
+    .fz-modal-overlay .fz-modal-hints { margin-top: 10px; padding-top: 8px; }
+
+    .fz-modal-overlay .fz-btn { min-height: 44px; padding: 8px 22px; font-size: 16px; }
+
+    /* ── Choosing a mode: icon beside its words ───────────────────────── */
+    .fz-modal-overlay .fz-card {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        column-gap: 13px;
+        row-gap: 2px;
+        padding: 14px 16px;
+        text-align: left;
+    }
+    .fz-modal-overlay .fz-card-icon { grid-row: 1 / span 2; align-self: center; }
+    .fz-modal-overlay .fz-card-icon svg { width: 46px; height: 46px; }
+    .fz-modal-overlay .fz-card-title { align-self: end; font-size: 18px; }
+    .fz-modal-overlay .fz-card-desc { font-size: 13.5px; line-height: 1.35; }
+
+    /* ── How to play: picture | words, dots and buttons ───────────────── */
+    .fz-modal:has(.fz-step) { width: min(640px, 100%); }
+    .fz-modal:has(.fz-step) .fz-modal-body {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: 1fr auto auto auto auto 1fr;
+        column-gap: 26px;
+        overflow: hidden;
+    }
+    .fz-step { display: contents; }
+    .fz-step-media { grid-area: 1 / 1 / -1 / 2; width: auto; margin: 0; align-items: center; }
+    .fz-step-img { max-height: min(258px, calc(100dvh - 128px)); }
+    .fz-step-title { grid-area: 2 / 2; margin: 0 0 6px; }
+    .fz-step-text { grid-area: 3 / 2; margin-bottom: 14px; justify-self: center; text-align: center; font-size: 15px; line-height: 1.4; }
+    .fz-step-dots { grid-area: 4 / 2; margin: 0 0 14px; }
+    .fz-modal:has(.fz-step) .fz-btn-row { grid-area: 5 / 2; margin: 0; }
+
+    /* ── End of a game: the score | what now ──────────────────────────── */
+    .fz-modal-overlay .fz-modal:has(.fz-result) .fz-modal-title,
+    .fz-modal-overlay .fz-modal:has(.fz-step) .fz-modal-title { margin-bottom: 10px; }
+    .fz-modal:has(.fz-result) .fz-modal-body {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-template-rows: 1fr auto auto 1fr;
+        column-gap: 24px;
+    }
+    .fz-result { grid-area: 1 / 1 / -1 / 2; justify-content: center; padding: 4px 0; }
+    .fz-result-badge { grid-area: 2 / 2; margin: 0 0 12px; text-align: center; }
+    .fz-modal:has(.fz-result) .fz-btn-row {
+        grid-area: 3 / 2;
+        flex-direction: column;
+        gap: 8px;
+        margin: 0;
+    }
+
+    /* ── Initials: the reels | OK ─────────────────────────────────────── */
+    .fz-modal:has(.fz-reels) { width: min(460px, 100%); }
+    .fz-modal:has(.fz-reels) .fz-modal-body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 30px;
+    }
+    .fz-reels { margin: 0; }
+    /* 40px to the thumb: there is height for it once OK stands beside. */
+    .fz-reel-btn { width: 58px; height: 40px; }
+    .fz-modal:has(.fz-reels) .fz-btn-row { margin: 0; }
+
+    /* ── Leaderboard: 1-5 | 6-10, all ten in sight ────────────────────── */
+    .fz-modal:has(.fz-lb) { width: min(680px, 100%); }
+    .fz-lb:has(.fz-lb-row) {
+        display: grid;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(5, auto);
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 5px 14px;
+        margin: 0;
+    }
+    .fz-lb-row { padding: 6px 14px; }
+    .fz-lb-me-out { margin-top: 8px; padding: 6px 14px; }
+    .fz-modal:has(.fz-lb) .fz-btn-row { margin-top: 10px; }
+
+    /* ── Tabs down the left (settings, the computer) ──────────────────── */
+    .fz-modal-overlay .fz-modal:has(.fz-settings-nav) {
+        display: grid;
+        grid-template-columns: 158px minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        column-gap: 20px;
+        width: min(760px, 100%);
+        /* As tall whichever tab is open: a panel that resizes under the thumb
+           moves the tabs it is about to press. */
+        height: 100%;
+        padding: 0 14px 0 18px;
+    }
+    .fz-modal:has(.fz-settings-nav) .fz-modal-title { grid-area: 1 / 1; margin: 18px 0 12px; text-align: left; }
+    .fz-modal:has(.fz-settings-nav) .fz-modal-body { display: contents; }
+    .fz-settings-nav {
+        grid-area: 2 / 1;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        margin: 0;
+        overflow-y: auto;
+    }
+    .fz-settings-nav .fz-settings-tab { padding: 6px 14px; font-size: 15px; text-align: left; line-height: 1.15; }
+    .fz-modal:has(.fz-settings-nav) .fz-modal-hints { grid-area: 3 / 1 / 4 / 3; margin: 0; padding: 8px 0; }
+    .fz-modal-body > .fz-settings-content,
+    .fz-settings-nav + .fz-profile-scroll {
+        grid-area: 1 / 2 / 3 / 3;
+        max-height: none;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+        scrollbar-color: var(--fz-green-200) transparent;
+        /* The gap on the right is the close button's. */
+        margin: 0;
+        padding: 18px 40px 18px 6px;
+    }
+    /* The first block needs no line above it: there is nothing up there. */
+    .fz-settings-content > .fz-sound:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    /* Inside a section (which device, in Controls) tabs still go in a row. */
+    .fz-settings-content .fz-settings-nav {
+        flex-direction: row;
+        margin-bottom: 12px;
+        overflow: visible;
+    }
+
+    /* ── Contact: who | what ──────────────────────────────────────────── */
+    .fz-modal:has(.fz-contact) { width: min(700px, 100%); }
+    .fz-contact {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr;
+        grid-template-rows: auto auto auto;
+        gap: 10px 18px;
+        max-width: none;
+        margin: 0;
+    }
+    .fz-contact .fz-field:nth-of-type(3) { grid-area: 1 / 2 / 3 / 3; }
+    .fz-contact .fz-textarea { flex: 1; resize: none; }
+    .fz-contact .fz-form-error { grid-column: 1 / -1; }
+
+    /* ── The shelf: covers cut to the height there is ─────────────────── */
+    .fz-modal .fz-games {
+        --cover: min(150px, calc((100dvh - 172px) * 0.66));
+        grid-template-columns: var(--cover) calc(var(--cover) * 1.14) var(--cover);
+        justify-content: center;
+        gap: 12px 24px;
+    }
+    .fz-modal .fz-game-title { font-size: 13.5px; }
+
+    /* ── Certificates ─────────────────────────────────────────────────── */
+    .fz-modal:has(.fz-certs) { width: min(700px, 100%); }
+    .fz-modal-body > .fz-profile-scroll:has(.fz-certs) { max-height: none; }
+    .fz-modal .fz-cert { padding: 8px 10px; }
+    .fz-modal .fz-cert-title { font-size: 16px; }
+    .fz-modal .fz-cert-meta { font-size: 14px; }
+
+    /* ── A project: the captures | the text ───────────────────────────── */
+    body .fz-proj--sheet {
+        max-height: calc(100dvh - 14px);
+        padding: 0 max(18px, env(safe-area-inset-right))
+            max(10px, env(safe-area-inset-bottom))
+            max(18px, env(safe-area-inset-left));
+    }
+    body .fz-proj-handle { padding: 8px 0 7px; }
+    body .fz-proj--sheet .fz-proj-content {
+        display: grid;
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+        align-items: start;
+        column-gap: 24px;
+    }
+    body .fz-proj--sheet .fz-proj-visual { position: sticky; top: 0; }
+    body .fz-proj--sheet .fz-proj-thumbs { margin-top: 8px; gap: 8px; }
+    body .fz-proj--sheet .fz-proj-thumb { aspect-ratio: 3 / 1.25; }
+    body .fz-proj--sheet .fz-proj-flag { margin-top: 2px; }
+    body .fz-proj--sheet .fz-proj-kicker--section { margin: 14px 0 8px; }
+    body .fz-proj--sheet .fz-proj-point { margin-bottom: 8px; }
+    body .fz-proj--sheet .fz-proj-point-text { font-size: 15.5px; line-height: 1.5; }
+    body .fz-proj--sheet .fz-proj-tagline { font-size: 15.5px; line-height: 1.4; }
+    body .fz-proj--sheet .fz-proj-footer { flex-direction: row; padding-top: 8px; margin-top: 4px; }
+    body .fz-proj--sheet .fz-proj-link { flex: 1 1 0; min-height: 44px; padding: 8px 16px; font-size: 16px; }
+
+    /* ── Frisbee score: one line, plus the pips when it is ranked ─────── */
+    body .fz-hud {
+        top: max(12px, env(safe-area-inset-top));
+        display: grid;
+        grid-template-columns: auto auto;
+        align-items: center;
+        gap: 6px 16px;
+        min-width: 0;
+        padding: 8px 15px;
+        border-radius: 17px;
+    }
+    body .fz-hud-top { gap: 7px; }
+    body .fz-hud-icon svg { width: 21px; height: 21px; }
+    body .fz-hud-round { font-size: 16px; white-space: nowrap; }
+    body .fz-hud-score { grid-area: 1 / 2; gap: 6px; }
+    body .fz-hud-score-label { font-size: 12px; }
+    body .fz-hud-score-value { font-size: 22px; }
+    body .fz-hud-pips { grid-area: 2 / 1 / 3 / 3; justify-content: space-between; gap: 5px; }
+    body .fz-hud-pip { width: 9px; height: 9px; border-width: 1.25px; }
+
+    /* ── Beach rally: counter, wind and banner without overlapping ────── */
+    body .fz-beach-hud { top: max(10px, env(safe-area-inset-top)); padding: 7px 18px; gap: 7px; }
+    body .fz-beach-count { font-size: 23px; }
+    body .fz-beach-label,
+    body .fz-beach-best { font-size: 13px; }
+    body .fz-beach-wind { top: calc(max(10px, env(safe-area-inset-top)) + 46px); padding: 4px 14px; }
+    body .fz-beach-wind-value { font-size: 15px; }
+    body .fz-beach-banner { top: calc(max(10px, env(safe-area-inset-top)) + 88px); padding: 6px 20px; }
+    body .fz-beach-banner-arrows { font-size: 19px; }
+    body .fz-beach-banner-text { font-size: 15px; }
+    body .fz-beach-flash { top: 42%; font-size: 34px; }
+    body .fz-beach-flash.is-milestone { font-size: 40px; }
+
+    body .fz-announce-text { font-size: 56px; }
+    body .fz-hint { bottom: max(22px, env(safe-area-inset-bottom)); }
+
+    /* The stick is at the left and the buttons at the right: between them the
+       bottom is free, and halfway up the pill stood on the statues. */
+    body .fz-social-pill { bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+/* The small ones: an iPhone SE, or any of them with Safari's bars showing. */
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 740px) {
+    .fz-modal-overlay .fz-modal:has(.fz-settings-nav) { grid-template-columns: 134px minmax(0, 1fr); column-gap: 14px; }
+    .fz-settings-nav .fz-settings-tab { padding: 6px 12px; font-size: 14px; }
+    .fz-settings-content .fz-settings-nav { gap: 6px; }
+    .fz-settings-content .fz-settings-nav .fz-settings-tab { padding: 6px 10px; }
+    .fz-settings-content .fz-card { column-gap: 9px; padding: 11px 10px; }
+    .fz-settings-content .fz-card-icon svg { width: 32px; height: 32px; }
+    .fz-settings-content .fz-card-desc { font-size: 12.5px; }
+}
+@media (max-height: 360px) and (min-width: 560px) {
+    .fz-modal-overlay .fz-modal:has(.fz-lb) { padding-block: 10px; }
+    .fz-modal-overlay .fz-modal:has(.fz-lb) .fz-modal-subtitle { margin-bottom: 6px; }
+    .fz-lb-row { padding-block: 3px; }
+}

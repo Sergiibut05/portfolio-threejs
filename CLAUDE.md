@@ -119,6 +119,13 @@ Una sola malla (`scene/River.js`) para el río y el mar. `TSL/StylizedWaterShade
 - Carteles (`POSTS`): uno solo con cinco flechas quedaba demasiado grande y cargado; tres por cartel, poste de 1,66 m. Cada flecha gira hacia su destino solo hasta donde se lee desde la cámara normal (`turn`). Los nombres salen de i18n y se pintan en un canvas que solo da cobertura (blanco sobre negro); se repinta al cambiar de idioma.
 - Ambos esperan a `postModel` y `tinyAtlas` (llegan tarde). Sus colliders están excluidos del brazo de la cámara orbital en `Camera._orbitFilter`: un poste nuevo hay que añadirlo ahí.
 
+## Móvil girado (pantalla ancha y baja)
+
+- Se juega en vertical y en horizontal: todo panel o cartel nuevo se mira en 393×740, 852×393 y 667×331. Las reglas `max-width` NO cogen el móvil girado (es ancho).
+- Toda la disposición horizontal está en `ui/landscape.css` (`max-height: 500px` y `min-width: 560px`; el ancho mínimo deja fuera un móvil vertical con el teclado abierto): título o pestañas a un lado, contenido al otro, botones siempre a la vista. La portada del overview, al final de `overview.css`; el mapa, en `map.css`.
+- Los `.css` de cada panel se cargan en cualquier orden: lo que deba ganarles lleva un selector más específico (`body .fz-hud`, `.fz-modal .fz-games`).
+- Encuadre de los minijuegos: `Camera._frameMinigames` según la FORMA de la pantalla (vertical 59°, horizontal 35° como en escritorio), recalculado en `resize()`. No fijar un fov por `isMobile`.
+
 ## Mapa
 
 El dibujo del mapa (`static/images/map/world-map.webp`, 1024 px; el mismo archivo es la textura del panel de madera del parque) es la isla REAL vista desde arriba. Tras un cambio visible desde arriba (caminos, árboles, vallas, edificios, agua), regenerarlo con el dev server abierto (~1 min):

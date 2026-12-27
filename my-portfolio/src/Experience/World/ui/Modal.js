@@ -1,4 +1,5 @@
 import './ui.css'
+import './landscape.css'
 import { t, onLocaleChange } from '../../Utils/gameText.js'
 import { inputGlyph } from './InputGlyph.js'
 

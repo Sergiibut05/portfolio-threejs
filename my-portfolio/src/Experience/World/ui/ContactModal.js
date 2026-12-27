@@ -62,7 +62,7 @@ export default class ContactModal {
                     <path d="M15 24.5l6.2 6.2L33.5 18.4" stroke="#41a06e" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </span>
-            <span class="fz-sent-title">¡Mensaje enviado!</span>
+            <span class="fz-sent-title">${t('contact.sent')}</span>
             <span class="fz-sent-text">${t('contact.thanks')}</span>
         `
         this.sentView.style.display = 'none'
@@ -115,7 +115,7 @@ export default class ContactModal {
     _setSending(on) {
         this._sending = on
         this.sendBtn.disabled = on
-        this.sendBtn.textContent = on ? 'Enviando…' : 'Enviar'
+        this.sendBtn.textContent = t(on ? 'contact.sending' : 'common.send')
     }
 
     _setError(text) {
