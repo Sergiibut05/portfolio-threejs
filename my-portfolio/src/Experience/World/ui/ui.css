@@ -947,7 +947,7 @@
         inset 0 1.5px 0 rgba(255, 255, 255, 0.85);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
-    transform: scale(calc(0.92 + var(--p) * 0.12));
+    transform: scale(calc((0.92 + var(--p) * 0.12) * var(--s, 1)));
     transform-origin: 36px 36px;
     transition: transform 0.22s cubic-bezier(0.22, 1.2, 0.36, 1);
 }
@@ -1065,7 +1065,14 @@
 
 .fz-emblem.is-pressed .fz-emblem-pill {
     filter: brightness(1.06);
-    transform: scale(calc(0.92 + var(--p) * 0.12)) translateY(2px);
+    transform: scale(calc((0.92 + var(--p) * 0.12) * var(--s, 1))) translateY(2px);
+}
+
+/* A phone, either way up: at desk size the open panel hid the character and a
+   third of the view. Still a comfortable 46 px to tap. */
+@media (max-height: 500px), (max-width: 500px) {
+    .fz-emblem { --s: 0.62; }
+    .fz-emblem-label { font-size: 20px; }
 }
 
 /* ─── Settings modal sections ─────────────────────────────────────────── */

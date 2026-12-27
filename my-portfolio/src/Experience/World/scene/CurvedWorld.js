@@ -332,6 +332,9 @@ export function setCurveFlatten(amount) {
  * split at their midpoint, the same on both triangles that share one, so the
  * result has no cracks; every attribute is interpolated linearly. A plane
  * keeps its exact shape: only its triangle count grows.
+ *
+ * `maxEdge` can be a function of the middle of the edge, (x, z) => metres, to
+ * mesh one part finer.
  */
 export function tessellateForCurve(geometry, maxEdge = 1, matrix = null) {
     if (geometry.groups.length > 1) {
@@ -354,8 +357,9 @@ export function tessellateForCurve(geometry, maxEdge = 1, matrix = null) {
     }
     let count = pos.count
     let tris = geometry.index ? Array.from(geometry.index.array) : Array.from({ length: count }, (_, i) => i)
-    const max2 = maxEdge * maxEdge
-    const long = (a, b) => (wx[a] - wx[b]) ** 2 + (wz[a] - wz[b]) ** 2 > max2
+    const limit = typeof maxEdge === 'function' ? maxEdge : () => maxEdge
+    const long = (a, b) => (wx[a] - wx[b]) ** 2 + (wz[a] - wz[b]) ** 2
+        > limit((wx[a] + wx[b]) / 2, (wz[a] + wz[b]) / 2) ** 2
 
     for (let pass = 0; pass < 16; pass++) {
         const mids = new Map()

@@ -20,19 +20,31 @@
  *      water (two scrolling noises multiplied → thresholded). Subtle.
  *   4. COLOR & ALPHA — shallow→deep gradient; translucent near shore (the
  *      bed tints through), more solid when deep; foam is fully opaque.
- *   5. Distance fade for the infinite-floor illusion (kept from before).
+ *   5. SEA — the moving waves of SeaWaves.js: thin clear water where they run
+ *      up the sand, breaking crests, lace. Fades out towards the river.
+ *   6. GLINTS by day; at night the foam GLOWS blue, faintly up the river too.
+ *   7. Distance fade for the infinite-floor illusion (kept from before).
  */
 import {
-    Fn, float, vec2, vec4,
+    Fn, float, vec2, vec3, vec4,
     positionWorld, positionView, vertexStage,
-    smoothstep, clamp, mix, length, max, min, pow, fract, abs, step,
+    smoothstep, clamp, mix, sin, length, max, pow, fract, abs, step,
     viewportDepthTexture, perspectiveDepthToViewZ,
     cameraNear, cameraFar, cameraWorldMatrix, screenUV, screenSize
 } from 'three/tsl'
 
-import { snoise } from './NoiseNodes.js'
+import { falloff } from './NoiseNodes.js'
+import { softNoise } from './FloorShader.js'
+import { seaFoam } from './SeaWaves.js'
 
-export function createStylizedWaterNode(uniforms) {
+// NoiseNodes' snoise, value for value, in one texture read instead of four.
+const snoise = (p) => softNoise(p).x.mul(2).sub(1)
+
+/**
+ * @param waves the varyings of createSeaWaves
+ * @param tint  day/night colour. Applied in here so the night glow escapes it.
+ */
+export function createStylizedWaterNode(uniforms, waves, tint) {
     const {
         uTime,
         // Depth gradient
@@ -49,7 +61,9 @@ export function createStylizedWaterNode(uniforms) {
         // Alpha
         uOpacity, uShallowOpacity, uDeepOpacity,
         // Distance fade
-        uFadeDistance, uFadeStrength, uCamXZ
+        uFadeDistance, uFadeStrength, uCamXZ,
+        // Glints and night glow
+        uGlint, uNight, uGlow, uGlowColor
     } = uniforms
 
     const worldPos = vertexStage(positionWorld)
@@ -139,8 +153,21 @@ export function createStylizedWaterNode(uniforms) {
             .mul(openWater)
             .mul(uStreakStrength)
 
+        // ── 5. Sea: a thin clear sheet over the sand, crests and lace ────
+        const { sea, swell } = waves
+        const sheet = falloff(0.55, 0.03, depth).mul(sea.x).toVar()
+        color.assign(mix(color, uShallowColor.mul(1.12), sheet.mul(0.75)))
+        // The lace is carried up and down with the sheet it floats on.
+        // Turned and bent, or the noise's square lattice shows in its loops.
+        const lp = vec2(wp.x, wp.y.add(sea.y.mul(sea.x).mul(1.1))).toVar()
+        const lq = vec2(lp.x.mul(0.8).sub(lp.y.mul(0.6)), lp.x.mul(0.6).add(lp.y.mul(0.8))).mul(1.9)
+        const lace = softNoise(lq.add(sin(lq.yx.mul(2.3).add(uTime.mul(0.3))).mul(0.32)))
+        const waveFoam = seaFoam(sea, swell, depth, wp.y, lace).toVar()
+
         // ── Combine foam layers ──────────────────────────────────────────
-        const foam = clamp(max(max(shoreCore, bands), streaks), 0.0, 1.0).toVar()
+        // The rings of still water step aside where real waves break.
+        const still = max(bands.mul(sea.x.oneMinus()), streaks)
+        const foam = clamp(max(max(shoreCore, still), waveFoam), 0.0, 1.0).toVar()
         color.assign(mix(color, uFoamColor, foam))
 
         // ── Distance fade (infinite-floor illusion) ──────────────────────
@@ -153,10 +180,25 @@ export function createStylizedWaterNode(uniforms) {
         // Shallow water is translucent (bed tints through), deep is solid and
         // foam is fully opaque — the shore core therefore hides the raw
         // geometric seam completely.
-        const baseAlpha = mix(uShallowOpacity, uDeepOpacity, depthT)
+        const baseAlpha = mix(mix(uShallowOpacity, uDeepOpacity, depthT), float(0.42), sheet)
         const alpha = clamp(max(baseAlpha, foam), 0.0, 1.0).mul(uOpacity).mul(fade)
 
-        return vec4(color, alpha)
+        // ── 6. Glints and glow ───────────────────────────────────────────
+        // Two noises sliding over each other: where both peak, a spark.
+        const near = falloff(28, 12, dist)
+        const g1 = softNoise(wp.mul(vec2(6.1, 9.7)).add(vec2(uTime.mul(0.5), uTime.mul(0.23))))
+        const g2 = softNoise(wp.mul(vec2(7.3, 11.3)).sub(vec2(uTime.mul(0.37), uTime.mul(0.41))))
+        const spark = smoothstep(0.78, 0.85, g1.x.mul(g2.y).sqrt()).mul(near).toVar()
+
+        // Living light: the foam and a halo in the shallows, strongest when a
+        // wave climbs; a third of it along the river, where the water is calm.
+        const surge = mix(float(0.3), mix(float(0.55), float(1), sea.y), sea.w)
+        const halo = falloff(0.5, 0, depth).mul(0.4)
+        const glow = max(max(foam.mul(0.85), halo).mul(surge), spark.mul(0.8)).mul(uGlow).mul(uNight)
+
+        const lit = color.add(spark.mul(uGlint).mul(uNight.oneMinus())).mul(tint)
+            .add(uGlowColor.mul(glow))
+        return vec4(lit.min(vec3(1)), max(alpha, spark.mul(0.6)).mul(fade))
     })()
 }
 
@@ -196,6 +238,17 @@ export function createStylizedWaterDefaults(uniform, THREE) {
 
         uFadeDistance: uniform(275),
         uFadeStrength: uniform(1.3),
-        uCamXZ: uniform(new THREE.Vector2(0, 0))
+        uCamXZ: uniform(new THREE.Vector2(0, 0)),
+
+        // Waves of the sea (SeaWaves.js)
+        uWavePeriod: uniform(6.5),      // seconds between waves
+        uWaveRun: uniform(0.52),        // how far up the level climbs (m)
+        uWaveHeight: uniform(0.14),     // crests out at sea (m)
+        uWaveLength: uniform(6.5),      // metres between crests
+
+        uGlint: uniform(0.55),
+        uNight: uniform(0),             // 0 day .. 1 night, set by River
+        uGlow: uniform(0.75),
+        uGlowColor: uniform(new THREE.Color('#38c8ff'))
     }
 }

@@ -39,7 +39,7 @@ import { hashTexture, smoothNoiseTexture, falloff } from './NoiseNodes.js'
  * profile of value noise instead of the tent shape of plain linear filtering.
  * Explicit level 0, so it is legal inside the per-pixel grass/dirt branch.
  */
-const softNoise = Fn(([p]) => {
+export const softNoise = Fn(([p]) => {
     const i = floor(p)
     const f = fract(p)
     const eased = f.mul(f).mul(float(3).sub(f.mul(2)))

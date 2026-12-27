@@ -5,9 +5,10 @@
  * ground/props gets a living white waterline instead of a raw geometric cut.
  */
 import * as THREE from 'three'
-import { uniform, vec4 } from 'three/tsl'
+import { uniform } from 'three/tsl'
 import Experience from '../../Experience.js'
 import { createStylizedWaterNode, createStylizedWaterDefaults } from '../TSL/StylizedWaterShader.js'
+import { createSeaWaves } from '../TSL/SeaWaves.js'
 import { dayNightTint } from '../DayNight.js'
 import { withAOMask } from '../aoMask.js'
 import { addHorizonGround, tessellateForCurve } from './CurvedWorld.js'
@@ -19,6 +20,8 @@ const WATER_LIFT = 0.11
 // plane sank under its banks (see tessellateForCurve); at 2 m the sag is
 // L²/(8R) ≈ 8 mm, well inside the lift.
 const WATER_MAX_EDGE = 2
+// Finer where the waves lift it: a crest is about 1.5 m across.
+const waterEdge = (x, z) => (z > 46 && z < 60 && x > -30 ? 0.9 : WATER_MAX_EDGE)
 
 export default class River {
     constructor(gltf, options = {}) {
@@ -59,15 +62,22 @@ export default class River {
             transparent: true,
             depthWrite: false
         })
+        // One metre up in the world, in the mesh's own (scaled) space.
+        mesh.updateWorldMatrix(true, false)
+        const toLocal = mesh.matrixWorld.clone().invert()
+        const up = new THREE.Vector3(0, 1, 0).applyMatrix4(toLocal)
+            .sub(new THREE.Vector3().applyMatrix4(toLocal))
+        const waves = createSeaWaves(this.uniforms, up)
+        mat.positionNode = waves.positionNode
+
         // writesDepth: false -- the water has depthWrite off just above, so it
         // must not state a normal either. See aoMask.js.
         mat.fragmentNode = withAOMask(
-            createStylizedWaterNode(this.uniforms).mul(vec4(dayNightTint, 1.0)),
+            createStylizedWaterNode(this.uniforms, waves, dayNightTint),
             { writesDepth: false })
 
-        mesh.updateWorldMatrix(true, false)
         const flat = mesh.geometry
-        mesh.geometry = tessellateForCurve(flat, WATER_MAX_EDGE, mesh.matrixWorld)
+        mesh.geometry = tessellateForCurve(flat, waterEdge, mesh.matrixWorld)
         flat.dispose()
 
         mesh.material?.dispose?.()
@@ -84,6 +94,7 @@ export default class River {
             const cam = this.experience.camera.instance.position
             this.uniforms.uCamXZ.value.set(cam.x, cam.z)
         }
+        this.uniforms.uNight.value = this.experience.world?.environment?.skyNightFactor?.value ?? 0
     }
 
     _setupGUI() {
@@ -118,6 +129,17 @@ export default class River {
         bands.add(u.uBandThickness, 'value', 0.05, 0.6, 0.01).name('Thickness')
         bands.add(u.uBandNoiseScale, 'value', 0.2, 5.0, 0.1).name('Bend scale')
         bands.add(u.uBandNoiseAmp, 'value', 0.0, 1.2, 0.02).name('Bend amount')
+
+        const sea = root.addFolder('Olas y brillo')
+        sea.close()
+        sea.add(u.uWavePeriod, 'value', 3, 14, 0.1).name('Segundos entre olas')
+        sea.add(u.uWaveRun, 'value', 0, 0.8, 0.01).name('Cuánto suben (m)')
+        sea.add(u.uWaveHeight, 'value', 0, 0.4, 0.01).name('Altura mar adentro')
+        sea.add(u.uWaveLength, 'value', 3, 14, 0.1).name('Metros entre olas')
+        sea.add(u.uGlint, 'value', 0, 1, 0.01).name('Destellos de día')
+        sea.add(u.uGlow, 'value', 0, 1.2, 0.01).name('Brillo de noche')
+        sea.addColor({ v: u.uGlowColor.value }, 'v').name('Color del brillo')
+            .onChange((v) => u.uGlowColor.value.copy(v))
 
         const streaks = root.addFolder('Current streaks')
         streaks.close()

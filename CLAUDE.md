@@ -82,13 +82,23 @@ Salen de `Collaiders.glb`; las que le faltan van como cajas en `EXTRA_WALLS` (`P
 
 - Material que NO debe curvarse (cielo, fondos lejanos): `material.flatWorld = true`.
 - Material con `vertexNode` propio: restar `curveDrop(world.xz)` a mano (ver WindLines).
-- La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m). El aura del área social es un anillo de 5 m de ancho y necesita sus 12 divisiones radiales por lo mismo.
+- La curva mueve VÉRTICES: un polígono plano grande queda como cuerda bajo la curva y se hunde bajo el suelo (k·L²/4 en mitad de una arista de L m). Calcomanías de suelo y agua: `tessellateForCurve(geo, maxArista, matrixWorld)` (campo de béisbol y su borde a 1 m, río a 2 m, 0,9 donde hay olas). El aura del área social es un anillo de 5 m de ancho y necesita sus 12 divisiones radiales por lo mismo.
 - CPU que proyecta un punto 3D a pantalla: `bendPoint(v)` antes de `.project()`. Clic con ratón: `intersectCurved(raycaster, objetos)`.
 - En el fragment, `positionLocal` y `positionWorld` llegan YA curvados (son varyings con el valor final del vertex). Un efecto que dependa de la forma (la altura dentro de la llama de Fire, el ruido de la corteza, el patrón del balón) debe leer `positionGeometry` o un `varying()` propio construido desde ella; si no, se desliza o desaparece al moverse el jugador. Por lo mismo, las PointLights se curvan en el shader (`DefaultLighting`).
 - Las otras escenas (preloader, retratos) se dibujan planas: k se fija por escena en cada `render()`.
 - `setCurveFlatten(0..1)` aplana el planeta un rato, DE GOLPE: llamarlo solo con el iris cerrado (pantalla en negro); con transición suave se veía la isla desdoblarse. El frisbee (`setWorldFlattened`) lo pone a 0,75 durante toda la sesión (R efectivo ~240 m): a R = 60 su objetivo a 30–40 m y la flecha quedaban bajo el horizonte. Una cámara que sigue algo lejano debe mirar a `bendPoint(objetivo)`, donde se dibuja (ver `updateFrisbeeFlight`).
 - `curveK` y `curveOrigin` van en `renderGroup`. En el grupo por objeto, three (`NodeMaterialObserver`) no vuelve a subir los uniforms de un objeto quieto cuyo material no tiene nodos propios (un `MeshBasicMaterial` liso): la cueva negra del río se quedaba con la curva del primer fotograma en que se dibujó (hundida bajo su arco, o flotando como un bloque negro sobre los árboles).
 - Ocultación tras el horizonte: en el render principal (no en sombras), un objeto suelto no se dibuja si el suelo curvado tapa su parte de arriba. El suelo es una rejilla de 2 m con la altura MÍNIMA del terreno (`addHorizonGround`, desde Floor y River). Todo error lleva a dibujar de más. La hierba no se beneficia: sus límites cubren la isla. Los árboles van por trozos de 48 m: el frustum descarta trozos, el horizonte casi nunca (son grandes). Contador en `#debug`.
+
+## Agua: río y mar
+
+Una sola malla (`scene/River.js`) para el río y el mar. `TSL/StylizedWaterShader.js` la pinta según la profundidad; `TSL/SeaWaves.js` la MUEVE en el vertex: el nivel sube por la arena (`uWaveRun`, hasta z ≈ 48,4) y baja, y las crestas llegan del sur. La espuma de la orilla sigue sola a la línea de agua. `#debug` «Olas y brillo».
+
+- Todo lo del mar se desvanece hacia la desembocadura (`open`, al oeste de x ≈ −20): el río no sube ni baja y no hay costura. Lo que se añada al mar, multiplicado por `sea.x` (playa) o `sea.w` (mar).
+- Los acantilados solo reciben un 30 % de la subida. La arena mojada (`uWetTop`) llega hasta donde llega la ola: si cambia `uWaveRun`, cambiarla.
+- Brillo de noche (`uNight`, sigue a `skyNightFactor`): se suma DESPUÉS del tinte de noche y no pasa de 1, así que no enciende el bloom. En el río, un tercio.
+- El ruido es `softNoise` (1 lectura), no `snoise` (4, el mismo valor).
+- `falloff(desde, hasta, x)` va de MAYOR a menor; al revés no avisa y anula el efecto.
 
 ## Cielo nocturno
 

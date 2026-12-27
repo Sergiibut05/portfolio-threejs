@@ -1080,7 +1080,7 @@ export function createDefaultFloorUniforms() {
         uRippleSpacing: uniform(1.3),       // m between ridges
         uRippleWidth: uniform(0.095),        // of a ridge's stroke, as a share of that
         uRippleWarp: uniform(1.6),
-        uWetTop: uniform(0.0),              // height where the damp band starts
+        uWetTop: uniform(0.05),             // height where the damp band starts
         uWetTint: uniform(new THREE.Color(0.78, 0.64, 0.58)),
         uPebbleScale: uniform(1.1),
         uPebbleAmount: uniform(0.32),
