@@ -131,6 +131,12 @@ Franja andable x −12,1..13,5 · z 35,1..49,1. El centro (x −5..7, z 38,5..45
 - **Botella** (`BeachBottle.js`, `ui/BottleModal.js`): `_waterAt` repite en CPU el `level` de `TSL/SeaWaves.js`; si cambia uno, cambiar el otro. Cada nota (`game.bottle.notes`) cuenta algo que existe en el mundo: si se quita, quitar su nota.
 - **Antorchas** (`BeachTorches.js`): sin PointLight; la luz de la arena está pintada y sigue la duna. Un `vec4` (`uLit`) lleva las cuatro: con más hay que cambiarlo. Van con `lampFactor`, como las farolas.
 
+## La casa por fuera
+
+- **Pajaritos** (`PlazaBirds.js`): un `SkinnedMesh` para los cuatro y un draw de sombras; muelles como en `Crabs`. `BIRDS` está pensado para la primera imagen: justo fuera del susto desde el spawn (1,2, 0) y dentro del encuadre vertical; si cambia el spawn, recolocarlos. Las alturas de `PERCHES` y `BED` salen de los modelos al cargar (`_survey`): un objeto alto nuevo cerca de la plaza hay que añadirlo ahí, o volarán a través de él. Dejar libre la valla en (1,89, −2,49) ± 0,55 m: ahí duermen.
+- **Chimenea** (`HouseChimney.js`): con las franjas y la madera de la casa; los ladrillos rojizos desentonaban. La cámara normal, junto a la casa, corta a y ≈ 3,45: la boca queda a ~3,1 y el humo se tumba pronto con la brisa. La pendiente sale de ALTURAS por raycast, no de `hit.face.normal` (en el GLB sale mucho más plana). El humo son bolas opacas que encogen, sin transparencias, y se abren según su altura sobre la boca, no según su edad: así no la atraviesan.
+- **Entrada** (`HousePlants.js`): macetas, jardinera, felpudo y regadera en 2 draws, en el marco de la puerta (`u` a la derecha, `n` hacia fuera, a 45°); si se reexporta la casa, volver a medir las paredes. La altura descuenta la cuerda de las tablas bajo la curva (`_deckAt`). `sway` = metros que mueve la brisa: 0 en macetas, tierra y pie de los tallos.
+
 ## Móvil girado (pantalla ancha y baja)
 
 - Se juega en vertical y en horizontal: todo panel o cartel nuevo se mira en 393×740, 852×393 y 667×331. Las reglas `max-width` NO cogen el móvil girado (es ancho).

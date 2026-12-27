@@ -21,6 +21,9 @@ import BeachFinds from './BeachFinds.js'
 import Crabs from './Crabs.js'
 import BeachBottle from './BeachBottle.js'
 import BeachTorches from './BeachTorches.js'
+import HouseChimney from './HouseChimney.js'
+import HousePlants from './HousePlants.js'
+import PlazaBirds from './PlazaBirds.js'
 import HouseWindows from './HouseWindows.js'
 import ScoreboardScreen from './ScoreboardScreen.js'
 import ScoreboardInteractive from './ScoreboardInteractive.js'
@@ -233,6 +236,10 @@ export default class World {
         this.crabs = new Crabs()
         this.beachBottle = new BeachBottle()
         this.beachTorches = new BeachTorches()
+        // Somebody lives in the house.
+        this.houseChimney = new HouseChimney()
+        this.housePlants = new HousePlants()
+        this.plazaBirds = new PlazaBirds()
         this.houseWindows = new HouseWindows() // panes: black by day, lit at night
         // Live ranking screens. Both boards ship in InfoBoard.glb: the
         // pitch one ('scoreboard') and the beach one ('scoreboard.001'),
@@ -654,6 +661,9 @@ export default class World {
         this.crabs?.update()
         this.beachBottle?.update()
         this.beachTorches?.update()
+        this.houseChimney?.update()
+        this.housePlants?.update()
+        this.plazaBirds?.update()
         if (this.scoreboardScreen) {
             this.scoreboardScreen.update()
         }

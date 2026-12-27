@@ -75,7 +75,7 @@ await page.evaluate(async ({ x, z, size, tile }) => {
     const gone = [w.patioScene.pieces.blackCave?.root, w.character?.container, w.grass?.mesh, w.ball?.mesh, w.ball?.group, w.frisbeeMinigame?.dog?.group]
     for (const o of scene.children) {
         const named = o.name || ''
-        if (/^(CharacterContainer|DogCompanion|MusicNotes|Footprints|FootDust|Grass|BorderTufts|Colliders|sit-proxy|StringLights|Crabs|CrabShadows|BeachTorches|BeachBottle)/.test(named)) gone.push(o)
+        if (/^(CharacterContainer|DogCompanion|MusicNotes|Footprints|FootDust|Grass|BorderTufts|Colliders|sit-proxy|StringLights|Crabs|CrabShadows|BeachTorches|BeachBottle|HouseChimneySmoke|PlazaBirds|PlazaBirdShadows)/.test(named)) gone.push(o)
         if (/^StaticPiece:interior/.test(named)) gone.push(o)
         const m = o.material
         // Sky, sprites, glows, the pools of light and the wind.
