@@ -153,7 +153,9 @@ export function smallStars({ dir, pole, worldUp, floorDrop, pxAngle, time, cells
     const elevation = dot(center, worldUp).add(floorDrop)
     const thinning = mix(float(0.35), float(1.0),
         smoothstep(float(0.0), float(0.45), elevation))
-    const present = step(h1.x, fill.mul(thinning))
+    // Eased, never a switch: the elevation changes as the field turns, and with
+    // a step each star passing its own mark popped in or out at full size.
+    const present = smoothstep(float(0.0), float(0.08), fill.mul(thinning).sub(h1.x))
     const lowSize = mix(float(0.55), float(1.0), smoothstep(float(0.0), float(0.30), elevation))
     const lowLevel = smoothstep(float(-0.03), float(0.12), elevation)
 
@@ -173,6 +175,7 @@ export function smallStars({ dir, pole, worldUp, floorDrop, pxAngle, time, cells
     const wave = sin(time.mul(mix(float(1.1), float(2.6), h2.w)).add(h2.w.mul(43.0)))
     const swing = twinkle.mul(mix(float(0.10), float(0.22), isSparkle))
     const radius = sizeCells.mul(cellAngle).mul(size).mul(wave.mul(swing).add(1.0)).mul(lowSize)
+        .mul(mix(float(0.3), float(1.0), present))
 
     // Gentle random tilt, so they do not all stand to attention.
     const q = rotate2(tangentCoords(dir, center, pole).div(radius), h2.y.sub(0.5).mul(0.7))

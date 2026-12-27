@@ -913,6 +913,36 @@ export default class Environment {
         })
     }
 
+    /**
+     * Take the sky to another hour in plain sight: a short time-lapse the
+     * short way round the clock, instead of a cut. The cycle waits meanwhile
+     * and is left as `cycling` says at the end.
+     */
+    glideTo(timeOfDay, cycling, seconds = 1.8) {
+        let span = timeOfDay - this.timeOfDay
+        span -= Math.round(span)
+        this.cycle.enabled = false
+        this._glide = { from: timeOfDay - span, to: timeOfDay, cycling, seconds, elapsed: 0 }
+    }
+
+    /** Land a glide at once (something else is about to take the clock). */
+    finishGlide() {
+        if (!this._glide) return
+        this.timeOfDay = this._glide.to
+        this.cycle.enabled = this._glide.cycling
+        this._glide = null
+        this._applyTimeOfDay(this.timeOfDay)
+    }
+
+    _updateGlide(dt) {
+        const g = this._glide
+        g.elapsed += dt
+        if (g.elapsed >= g.seconds) { this.finishGlide(); return }
+        const t = THREE.MathUtils.lerp(g.from, g.to, THREE.MathUtils.smootherstep(g.elapsed / g.seconds, 0, 1))
+        this.timeOfDay = t - Math.floor(t)
+        this._applyTimeOfDay(this.timeOfDay)
+    }
+
     /** Find the keyframe segment for `t` (handles wrap-around) and blend it. */
     _applyTimeOfDay(t) {
         const stops = this.cycleStops
@@ -955,7 +985,12 @@ export default class Environment {
         this.skyNightFactor.value = nightFactor
 
         // --- Star field rotation: a slow wheel about STAR_POLE ---
-        this._starRotation.makeRotationAxis(STAR_POLE, t * TWO_PI * this.params.starSpin)
+        // Counted from midnight, -0.5..0.5. The spin is not a whole turn a day,
+        // so somewhere it has to snap back; this puts it at NOON, with no star
+        // in the sky. Straight from `t` it was at midnight, and the whole field
+        // jumped 54 degrees at once.
+        const sinceMidnight = t - Math.round(t)
+        this._starRotation.makeRotationAxis(STAR_POLE, sinceMidnight * TWO_PI * this.params.starSpin)
         this.uStarMatrix.value.setFromMatrix4(this._starRotation)
         this.uStarWorldUp.value.set(0, 1, 0).applyMatrix3(this.uStarMatrix.value)
 
@@ -1173,7 +1208,8 @@ export default class Environment {
         const day = this._forceClouds ? 1 : 1 - THREE.MathUtils.smoothstep(this.skyNightFactor.value, 0.1, 0.5)
         this.uCloudAmount.value = this._cloudEase * day
 
-        if (this.cycle.enabled && this.cycle.durationSec > 0) {
+        if (this._glide) this._updateGlide(dt)
+        else if (this.cycle.enabled && this.cycle.durationSec > 0) {
             const dt = this.experience.time.delta * 0.001
             this.timeOfDay = (this.timeOfDay + dt / this.cycle.durationSec) % 1
             if (this.timeOfDay < 0) this.timeOfDay += 1

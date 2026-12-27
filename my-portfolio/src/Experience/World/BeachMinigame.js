@@ -507,6 +507,7 @@ export default class BeachMinigame {
     _captureDay() {
         const env = this.experience.world?.environment
         if (!env || !this.dayEnabled) return
+        env.finishGlide()
         this._dayPrev = { timeOfDay: env.timeOfDay, cycling: env.cycle?.enabled }
         if (env.cycle) env.cycle.enabled = false
         env.timeOfDay = this.dayStart
@@ -537,9 +538,8 @@ export default class BeachMinigame {
     _restoreDay() {
         const env = this.experience.world?.environment
         if (!env || !this._dayPrev) return
-        env.timeOfDay = this._dayPrev.timeOfDay
-        if (env.cycle) env.cycle.enabled = this._dayPrev.cycling
-        env._applyTimeOfDay?.(env.timeOfDay)
+        // In plain sight (no iris on the way out), so never a cut.
+        env.glideTo(this._dayPrev.timeOfDay, this._dayPrev.cycling)
         this._dayPrev = null
     }
 

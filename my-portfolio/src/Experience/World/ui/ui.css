@@ -1641,28 +1641,35 @@
     font-family: var(--fz-font-body);
 }
 
-.fz-rotate-phone {
-    width: 96px;
-    height: 96px;
-    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.3));
-    animation: fz-rotate-turn 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+.fz-rotate-art {
+    width: 150px;
+    height: 150px;
+    overflow: visible;
+    filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.28));
 }
 
-.fz-rotate-arrow {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: 96px;
-    height: 96px;
-    margin-left: -24px;
-    opacity: 0.9;
+.fz-rotate-phone,
+.fz-rotate-arrows {
+    transform-origin: 70px 70px;
+    animation: 3s cubic-bezier(0.6, 0, 0.3, 1) infinite;
 }
+.fz-rotate-phone { animation-name: fz-rotate-turn; }
+.fz-rotate-arrows { animation-name: fz-rotate-arrows; }
 
-/* Upright, a beat, a quarter turn to landscape, a beat, back. */
+/* Upright, a quarter turn to landscape, a beat there -- and it starts again
+   from upright through a fade: turning back would point the other way from
+   the arrows. They turn with it, a little, and are gone once it has. */
 @keyframes fz-rotate-turn {
-    0%, 20% { transform: rotate(0deg); }
-    45%, 75% { transform: rotate(-90deg); }
-    100% { transform: rotate(0deg); }
+    0% { transform: rotate(0deg); opacity: 0; }
+    10%, 24% { transform: rotate(0deg); opacity: 1; }
+    56%, 90% { transform: rotate(90deg); opacity: 1; }
+    100% { transform: rotate(90deg); opacity: 0; }
+}
+@keyframes fz-rotate-arrows {
+    0%, 6% { transform: rotate(-14deg); opacity: 0; }
+    20% { transform: rotate(0deg); opacity: 1; }
+    46% { transform: rotate(22deg); opacity: 1; }
+    58%, 100% { transform: rotate(30deg); opacity: 0; }
 }
 
 .fz-rotate-title {
@@ -1716,7 +1723,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fz-rotate-phone { animation: none; transform: rotate(-90deg); }
+    .fz-rotate-phone,
+    .fz-rotate-arrows { animation: none; }
 }
 
 /* On a short screen (a phone in landscape) a column of three labelled icons

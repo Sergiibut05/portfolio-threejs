@@ -27,14 +27,18 @@ export default class RotateHint {
         this.root.setAttribute('aria-modal', 'false')
         this.root.innerHTML = `
             <div class="fz-rotate-card">
-                <svg class="fz-rotate-phone" viewBox="0 0 64 64" aria-hidden="true">
-                    <rect x="20" y="8" width="24" height="48" rx="6" fill="#ffffff" stroke="#3f5a4c" stroke-width="3"/>
-                    <rect x="24" y="14" width="16" height="34" rx="2" fill="#9ad37a"/>
-                    <circle cx="32" cy="52" r="1.8" fill="#3f5a4c"/>
-                </svg>
-                <svg class="fz-rotate-arrow" viewBox="0 0 64 64" aria-hidden="true">
-                    <path d="M48 18a22 22 0 0 1 4 24" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round"/>
-                    <path d="M47 39l5 4.5 3-6" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <svg class="fz-rotate-art" viewBox="0 0 140 140" aria-hidden="true">
+                    <g class="fz-rotate-arrows" fill="#ffffff" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M86.7 18.6A54 54 0 0 1 119.3 48.0" fill="none"/>
+                        <path d="M123.8 60.0L127.1 47.1L113.0 52.2Z" stroke-width="3"/>
+                        <path d="M53.3 121.4A54 54 0 0 1 20.7 92.0" fill="none"/>
+                        <path d="M16.2 80.0L12.9 92.9L27.0 87.8Z" stroke-width="3"/>
+                    </g>
+                    <g class="fz-rotate-phone">
+                        <rect x="51" y="35" width="38" height="70" rx="9" fill="#ffffff" stroke="#3f5a4c" stroke-width="3.5"/>
+                        <rect x="55.5" y="39.5" width="29" height="61" rx="5" fill="#9ad37a"/>
+                        <rect x="65" y="42.5" width="10" height="3.4" rx="1.7" fill="#3f5a4c"/>
+                    </g>
                 </svg>
                 <p class="fz-rotate-title"></p>
                 <p class="fz-rotate-body"></p>

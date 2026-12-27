@@ -95,6 +95,9 @@ Salen de `Collaiders.glb`; las que le faltan van como cajas en `EXTRA_WALLS` (`P
 - La cámara normal nunca mira por encima del horizonte (el borde superior de la pantalla queda a −2,2°): el cielo que se ve andando es la parte de la cúpula por DEBAJO de y = 0, que asoma por la curvatura. Por eso el campo de estrellas baja hasta `uStarFloor` (0,42, seno del ángulo; `#debug` «Hasta dónde bajan») y todos los desvanecidos se miden desde ahí. Con `uBigStarCells` = 6 una fila de estrellas grandes cae a 4–11° bajo el horizonte, entre el borde de la pantalla y las copas.
 - Nubes solo de día: se multiplican por `1 − smoothstep(0,1, 0,5, skyNightFactor)`.
 
+- Nada salta: el giro de las estrellas (0,15 vueltas al día) se cuenta desde medianoche y vuelve a cero a mediodía, sin estrellas (con `t` a secas todo el campo saltaba 54° a medianoche). Lo que dependa de la altura de una estrella va con `smoothstep`, nunca `step`: la altura cambia al girar.
+- Cambiar la hora a la vista del jugador: `environment.glideTo(hora, ciclo)` (salida del juego de la playa). Asignar `timeOfDay` a mano solo con el iris cerrado, y `finishGlide()` antes.
+
 ## Guirnaldas de la hoguera y poste de señales
 
 `World/StringLights.js` (`#debug` «Guirnaldas»): cuatro postes y cinco tiras de bombillas en 3 draws (madera y cable, bombillas, halos). `World/SignPost.js`: dos carteles de tres flechas, junto a la casa y en el cruce antes del puente, 2 draws para los dos (madera, letras).

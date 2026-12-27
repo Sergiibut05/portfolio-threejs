@@ -785,6 +785,7 @@ export default class HouseInterior {
         if (!env) return
 
         if (on) {
+            env.finishGlide()
             this._savedLight = {
                 cycleEnabled: env.cycle.enabled,
                 timeOfDay: env.timeOfDay,
