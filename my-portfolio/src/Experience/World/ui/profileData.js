@@ -122,11 +122,10 @@ export const CERTIFICATES = [
 export const ABOUT = {
     quickBio:
         '**Desarrollador de software** en Málaga, ahora especializándome en ' +
-        '**Inteligencia Artificial y Big Data**. Hago aplicaciones completas, de la ' +
-        'interfaz a los datos, y este mundo 3D es una de ellas.',
+        '**Inteligencia Artificial y Big Data**. Este mundo 3D es uno de mis proyectos.',
     fullBio: [
         'Soy titulado en **Desarrollo de Aplicaciones Multiplataforma** y curso la ' +
-        '**especialización en IA y Big Data** del CPIFP Alan Turing con Accenture: ' +
+        '**especialización en IA y Big Data** del CPIFP Alan Turing: ' +
         'machine learning, Kafka y PySpark, con proyectos propios.',
         'En **Aliqindoi** trabajé en la web de **ConneXIA**, un asistente que deja ' +
         'consultar una base de datos con preguntas normales en lugar de SQL. Me ' +

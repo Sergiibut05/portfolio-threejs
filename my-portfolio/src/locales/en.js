@@ -56,9 +56,9 @@ export default {
             // to be told properly.
             story: [
                 'I am qualified in **Multiplatform App Development** and now ' +
-                'specialising in **AI and Big Data**. I like building the ' +
-                'whole thing, from what you see on screen to the data behind ' +
-                'it, and taking care of the details.'
+                'specialising in **AI and Big Data**. What I enjoy most is ' +
+                'bringing the two together: apps that are easy to use, with ' +
+                'AI and data working behind them.'
             ],
             basedLabel: 'Based in',
             basedValue: 'Málaga, Spain',
@@ -274,11 +274,10 @@ export default {
     profile: {
         quickBio:
             '**Software developer** in Málaga, now specialising in **Artificial ' +
-            'Intelligence and Big Data**. I build whole applications, from the ' +
-            'interface down to the data, and this 3D world is one of them.',
+            'Intelligence and Big Data**. This 3D world is one of my projects.',
         fullBio: [
             'I am qualified in **Multiplatform App Development** and taking the ' +
-            '**AI and Big Data specialisation** at CPIFP Alan Turing with Accenture: ' +
+            '**AI and Big Data specialisation** at CPIFP Alan Turing: ' +
             'machine learning, Kafka and PySpark, with projects of my own.',
             'At **Aliqindoi** I worked on the web app of **ConneXIA**, an assistant that ' +
             'lets people query a database with ordinary questions instead of SQL. I ' +
