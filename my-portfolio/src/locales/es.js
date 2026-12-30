@@ -66,10 +66,10 @@ export default {
             // gasta la atencion del lector en algo que esta a punto de leer
             // bien contado.
             story: [
-                'Titulado en **Desarrollo de Aplicaciones Multiplataforma** y ' +
-                'ahora especializándome en **IA y Big Data**, con Accenture. ' +
-                'Voy de la interfaz a los datos, y fuera del trabajo casi ' +
-                'siempre acabo con gráficos.'
+                'Soy titulado en **Desarrollo de Aplicaciones Multiplataforma** ' +
+                'y ahora me especializo en **IA y Big Data**. Me gusta hacer ' +
+                'el proyecto entero, desde lo que se ve en pantalla hasta los ' +
+                'datos que hay detrás, y cuidar los detalles.'
             ],
             basedLabel: 'Dónde',
             basedValue: 'Málaga, España',

@@ -55,10 +55,10 @@ export default {
             // here spends the reader's attention on something they are about
             // to be told properly.
             story: [
-                'Qualified in **Multiplatform App Development** and now ' +
-                'specialising in **AI and Big Data**, with Accenture. I go ' +
-                'from the interface down to the data, and outside work I ' +
-                'usually end up doing graphics.'
+                'I am qualified in **Multiplatform App Development** and now ' +
+                'specialising in **AI and Big Data**. I like building the ' +
+                'whole thing, from what you see on screen to the data behind ' +
+                'it, and taking care of the details.'
             ],
             basedLabel: 'Based in',
             basedValue: 'Málaga, Spain',
