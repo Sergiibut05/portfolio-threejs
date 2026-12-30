@@ -67,9 +67,9 @@ export default {
             // bien contado.
             story: [
                 'Soy titulado en **Desarrollo de Aplicaciones Multiplataforma** ' +
-                'y ahora me especializo en **IA y Big Data**. Lo que más me ' +
-                'gusta es juntar las dos cosas: aplicaciones fáciles de usar, ' +
-                'con IA y datos trabajando por detrás.'
+                'y ahora me especializo en **IA y Big Data**. Me gusta ' +
+                'moverme entre campos distintos, y por eso aquí conviven ' +
+                'aplicaciones web, modelos de datos y un pequeño mundo en 3D.'
             ],
             basedLabel: 'Dónde',
             basedValue: 'Málaga, España',

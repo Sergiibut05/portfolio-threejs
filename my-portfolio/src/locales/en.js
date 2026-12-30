@@ -56,9 +56,9 @@ export default {
             // to be told properly.
             story: [
                 'I am qualified in **Multiplatform App Development** and now ' +
-                'specialising in **AI and Big Data**. What I enjoy most is ' +
-                'bringing the two together: apps that are easy to use, with ' +
-                'AI and data working behind them.'
+                'specialising in **AI and Big Data**. I like moving ' +
+                'between different fields, which is why web apps, data models ' +
+                'and a small 3D world all live together here.'
             ],
             basedLabel: 'Based in',
             basedValue: 'Málaga, Spain',
