@@ -1,33 +1,28 @@
 import * as THREE from 'three'
 import {
-    attribute, cameraPosition, instancedArray, instanceIndex, normalWorld, positionWorld,
+    cameraPosition, instancedArray, instanceIndex,
     hash, sin, cos, vec3, vec4, float, uniform,
     uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { falloff } from './TSL/NoiseNodes.js'
+import { CAMPFIRE, FLAME_COLORS, cutFlame, flame, flameCard, flameCardGeometry } from './TSL/FlameNodes.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
-import { PropBatch } from './scene/PropParts.js'
 
 /**
  * Fire — the campfire
  * -------------------
- * Smooth, solid tongues, the same flame as the beach torches: butter yellow
- * at the heart, orange up the sides, deep orange at the tips. Never white and
- * never over 1.0: it does not ask for the bloom, its glow is the halo's.
- * (It used to be one egg eaten by noise, with a white-hot rim pushed into the
- * bloom. Seen by day it was a web of white veins that belonged to another
- * world.)
+ * One flame drawn on a card that faces the camera, the same drawing as the
+ * torches': see TSL/FlameNodes.js. Orange at the edge and yellow inside, never
+ * white and never over 1.0: it does not ask for the bloom, its glow is the
+ * halo's. (Before it there was an egg eaten by noise with a white-hot rim, and
+ * then a bunch of solid 3D drops, which looked like plastic.)
  *
  * All fires share THREE meshes (flame, embers, halo) through instancedArray +
  * mesh.count: three draws however many there are. Everything moves on the GPU;
  * the only work per frame here is the flicker of the point lights.
  *
- *   - Flame: one geometry with every tongue in it (TONGUES), each a teardrop
- *     from 0 to 1 put in its place, height and sway by the vertex shader.
- *     Opaque: no sorting, and the near tongues overlap the far ones as shapes.
- *     Two of the drops are licks: they come off the top, rise and shrink away.
+ *   - Flame: drawn after its halo, over it (renderOrder), and writes depth.
  *   - Embers: launched fast from the base, slowing down as they drift.
  *   - Light: capped pool of PointLights, flickered in update().
  *
@@ -35,30 +30,6 @@ import { PropBatch } from './scene/PropParts.js'
  *   const fire = new Fire()
  *   fire.addFire(new THREE.Vector3(x, groundY, z), scale)
  */
-
-/**
- * `at`: degrees round the fire and metres from its middle. `h`, `r`: height
- * and half width. `warm`: 0 the orange ones, 1 the yellow ones. The tall ones
- * stand in the middle and the short yellow ones round them, so from any side
- * the light ones are in front and the outline is orange.
- */
-const TONGUES = [
-    { at: [0, 0.0], h: 0.98, r: 0.2, warm: 0 },
-    { at: [70, 0.13], h: 0.72, r: 0.145, warm: 0.05 },
-    { at: [195, 0.135], h: 0.8, r: 0.15, warm: 0 },
-    { at: [312, 0.13], h: 0.66, r: 0.145, warm: 0.1 },
-    { at: [25, 0.2], h: 0.5, r: 0.105, warm: 0.55 },
-    { at: [88, 0.215], h: 0.42, r: 0.12, warm: 0.8 },
-    { at: [138, 0.2], h: 0.56, r: 0.105, warm: 0.5 },
-    { at: [225, 0.2], h: 0.44, r: 0.11, warm: 0.75 },
-    { at: [280, 0.205], h: 0.53, r: 0.105, warm: 0.55 },
-    { at: [340, 0.2], h: 0.38, r: 0.1, warm: 0.85 }
-]
-/** What comes off the top: `h`, `r` as it leaves, `phase` of its turn. */
-const LICKS = [
-    { at: [30, 0.05], h: 0.19, r: 0.045, phase: 0 },
-    { at: [215, 0.07], h: 0.15, r: 0.037, phase: 0.5 }
-]
 
 export default class Fire {
     constructor(options = {}) {
@@ -75,13 +46,17 @@ export default class Fire {
         this.lights = []
 
         // ── Flame ──
-        this.uElongation = uniform(1.0)    // vertical stretch
+        this.uFlameSize  = uniform(1.0)
         this.uSwayAmt    = uniform(1.0)    // how much the tips sway
         this.uSpeed      = uniform(1.0)
-        this.uFlameGlow  = uniform(1.1)
-        this.uColorHeart = uniform(new THREE.Color('#ffc53d'))
-        this.uColorMid   = uniform(new THREE.Color('#ff8f1f'))
-        this.uColorOuter = uniform(new THREE.Color('#ff4d12'))
+        this.flameLook = {
+            edge: uniform(new THREE.Color(FLAME_COLORS.edge)),
+            mid: uniform(new THREE.Color(FLAME_COLORS.mid)),
+            inner: uniform(new THREE.Color(FLAME_COLORS.inner)),
+            heart: uniform(new THREE.Color(FLAME_COLORS.heart)),
+            glow: uniform(1.05),
+            sway: this.uSwayAmt
+        }
 
         // ── Embers ──
         this.uEmberColor       = uniform(new THREE.Color('#ffac4d'))
@@ -118,90 +93,34 @@ export default class Fire {
 
     // ─────────────────────────────────────────────────────────── Flame ──
 
-    _createFlameGeometry() {
-        const profile = [[0, 0], [0.6, 0.02], [0.88, 0.1], [1, 0.23], [0.93, 0.38], [0.74, 0.54], [0.5, 0.69], [0.27, 0.83], [0.1, 0.94], [0.001, 1]]
-            .map(([r, h]) => new THREE.Vector2(r, h))
-        // root: where it stands (x, z), its height and half width.
-        // tone: warm, phase, and 1 for a lick.
-        const batch = new PropBatch({ root: 4, tone: 3 })
-        const still = new THREE.Matrix4()
-        const add = ({ at: [deg, out], h, r, warm = 0.35, phase }, i, lick) => {
-            const a = THREE.MathUtils.degToRad(deg)
-            const root = [Math.cos(a) * out, Math.sin(a) * out, h, r]
-            const tone = [warm, phase ?? i * 2.39, lick]
-            batch.add(new THREE.LatheGeometry(profile, lick ? 8 : 12), still, (name) => name === 'root' ? root : tone)
-        }
-        TONGUES.forEach((tongue, i) => add(tongue, i, 0))
-        LICKS.forEach((lick, i) => add(lick, i, 1))
-        return batch.build()
-    }
-
     _buildFlames() {
         // Per-fire data: xyz = base position, w = scale
         this._flameData = new Float32Array(this.maxFires * 4)
         this._flameBuffer = instancedArray(this._flameData, 'vec4')
-        const flame = this._flameBuffer.toAttribute()
-        const fireScale = flame.w
+        const fire = this._flameBuffer.toAttribute()
         const seed = hash(instanceIndex).mul(100.0)
 
-        // positionGeometry, NOT positionLocal, for the shape: by the fragment
+        // positionGeometry, NOT positionLocal, for the drawing: by the fragment
         // positionLocal carries the planet bend (CurvedWorld) and "height in
         // the flame" would sink with the distance to the player.
-        const P = positionGeometry
-        const h = P.y                                   // 0 base → 1 tip of its own tongue
-        const root = attribute('root', 'vec4'), tone = attribute('tone', 'vec3')
-        const isLick = tone.z, phase = tone.y
+        const P = positionGeometry.xy
         const t = time.mul(this.uSpeed).add(seed)
-
-        // Each tongue reaches up and drops back on its own time; short ones faster.
-        const quick = float(1.5).sub(root.z.mul(0.5))
-        const reach = sin(t.mul(5.1).mul(quick).add(phase)).mul(0.1)
-            .add(sin(t.mul(8.3).mul(quick).add(phase.mul(1.7))).mul(0.06)).add(1)
-
-        // The whole fire leans together a little, and every tongue ripples up
-        // its length: the wave travels upwards, as heat does.
-        const up = h.mul(h)
-        const ripple = root.z.mul(up).mul(this.uSwayAmt)
-        const swayX = sin(t.mul(1.9)).mul(0.07)
-            .add(sin(h.mul(3.6).sub(t.mul(6.3)).add(phase)).mul(0.085)).mul(ripple)
-        const swayZ = cos(t.mul(1.6)).mul(0.05)
-            .add(cos(h.mul(3.1).sub(t.mul(5.4)).add(phase.mul(1.3))).mul(0.07)).mul(ripple)
-        // The outer ones close in over the middle, so it ends in one point.
-        const gather = up.mul(0.45).oneMinus()
-
-        const tongue = vec3(
-            root.x.mul(gather).add(P.x.mul(root.w)).add(swayX),
-            h.mul(root.z).mul(reach).sub(0.05),      // rooted among the logs
-            root.y.mul(gather).add(P.z.mul(root.w)).add(swayZ))
-
-        // A lick: off the top, up, and shrinking to nothing.
-        const life = fract(t.mul(0.85).add(phase))
-        const size = smoothstep(0, 0.22, life).mul(life.oneMinus())
-        const lick = vec3(
-            root.x.add(sin(life.mul(5).add(phase.mul(9))).mul(0.07)).add(P.x.mul(root.w).mul(size)),
-            float(0.74).add(life.mul(0.66)).add(h.mul(root.z).mul(size)),
-            root.y.add(cos(life.mul(4).add(phase.mul(7))).mul(0.05)).add(P.z.mul(root.w).mul(size)))
-
-        const local = mix(tongue, lick, isLick)
         const material = new THREE.MeshBasicNodeMaterial()
         material.name = 'FireFlames'
-        material.positionNode = flame.xyz.add(local.mul(vec3(1, this.uElongation, 1)).mul(fireScale))
+        // Along the line of sight, so it does not move on screen, but in front
+        // of the logs' inner ends: they came out through the middle of it.
+        const towards = cameraPosition.sub(fire.xyz).normalize()
+        material.positionNode = fire.xyz.add(towards.mul(0.45).mul(fire.w))
+            .add(flameCard(P, fire.w.mul(this.uFlameSize)))
         material.fog = false
 
-        // Colour: by height, the tongue's own and the fire's. The heart is low
-        // and where the surface looks at you, so each tongue is lit from inside.
-        const own = varying(h, 'vFireOwn')
-        const height = varying(local.y, 'vFireHeight')
-        const warm = varying(tone.x, 'vFireWarm')
-        const facing = normalWorld.dot(cameraPosition.sub(positionWorld).normalize()).abs().clamp(0, 1)
-        const outer = mix(this.uColorMid, this.uColorOuter, smoothstep(0.3, 1.0, height.mul(0.8).add(own.mul(0.3))))
-        const light = mix(this.uColorHeart, this.uColorMid, smoothstep(0.2, 0.85, own))
-        const heart = facing.mul(facing).mul(falloff(0.75, 0.1, own)).mul(falloff(0.75, 0.15, height))
-        const body = mix(mix(outer, light, warm), this.uColorHeart, heart.mul(0.65))
-        material.colorNode = body.mul(this.uFlameGlow)
+        const { color, inside } = flame(varying(P, 'vFlame'), varying(t), CAMPFIRE, this.flameLook)
+        material.colorNode = color
+        cutFlame(material, inside)
 
-        this.flameMesh = new THREE.Mesh(this._createFlameGeometry(), material)
+        this.flameMesh = new THREE.Mesh(flameCardGeometry(), material)
         this.flameMesh.count = 1
+        this.flameMesh.renderOrder = 5             // over the halo, or the two planes cut each other
         this.flameMesh.visible = false             // until the first addFire()
         this.flameMesh.frustumCulled = false       // positions live in instance data
         // A fire does not receive shade: it is the light. excludeFromAO and
@@ -271,7 +190,7 @@ export default class Fire {
         this.emberMesh.count = 1
         this.emberMesh.visible = false
         this.emberMesh.frustumCulled = false
-        this.emberMesh.renderOrder = 5
+        this.emberMesh.renderOrder = 6
         this.scene.add(this.emberMesh)
         this.emberMaterial = material
     }
@@ -472,11 +391,11 @@ export default class Fire {
         const fShape = root.addFolder('Flame')
         fShape.add(this._debugScale, 'value', 0.1, 5.0, 0.05).name('Scale')
             .onChange(v => { for (let i = 0; i < this.fireCount; i++) this.setFireScale(i, v) })
-        fShape.add(this.uElongation, 'value', 0.5, 2.0, 0.05).name('Elongation')
+        fShape.add(this.uFlameSize,  'value', 0.5, 2.0, 0.05).name('Size')
         fShape.add(this.uSwayAmt,    'value', 0.0, 3.0, 0.05).name('Sway')
         fShape.add(this.uSpeed,      'value', 0.0, 2.0, 0.05).name('Speed')
-        fShape.add(this.uFlameGlow,  'value', 0.5, 2.0, 0.05).name('Brightness')
-        for (const [name, u] of [['Heart', this.uColorHeart], ['Middle', this.uColorMid], ['Tips', this.uColorOuter]])
+        fShape.add(this.flameLook.glow,  'value', 0.5, 2.0, 0.05).name('Brightness')
+        for (const [name, u] of [['Edge', this.flameLook.edge], ['Middle', this.flameLook.mid], ['Inside', this.flameLook.inner], ['Heart', this.flameLook.heart]])
             fShape.addColor({ value: u.value }, 'value').name(name)
 
         // ── Embers ─────────────────────────────────────────────────────

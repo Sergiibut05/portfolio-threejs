@@ -1,21 +1,25 @@
 import * as THREE from 'three'
 import {
-    attribute, cameraPosition, cameraWorldMatrix, color, cos, float, length, mix,
-    normalWorld, positionGeometry, positionWorld, sin, smoothstep, texture, time, uniform, varying, vec2, vec3, vec4
+    attribute, cameraWorldMatrix, color, cos, float, length, mix,
+    positionGeometry, sin, smoothstep, time, uniform, varying, vec3, vec4
 } from 'three/tsl'
 import Experience from '../Experience.js'
 import { FX_NO_OCCLUDE_LAYER } from '../Renderer.js'
 import { excludeFromAO, ignoreAO } from './aoMask.js'
-import { ATLAS, PropBatch, addPostCollider } from './scene/PropParts.js'
+import { ATLAS, PropBatch, addPostCollider, lampPostBeam } from './scene/PropParts.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
-import { falloff, smoothNoiseTexture } from './TSL/NoiseNodes.js'
+import { FLAME_COLORS, TORCH, cutFlame, flame, flameCard, flameCardGeometry } from './TSL/FlameNodes.js'
 
 /**
- * Torches — low bamboo torches: a pair around each two deckchairs on the
- * beach, and along the paths where the night had no light of its own.
+ * Torches — low torches: a pair around each two deckchairs on the beach, and
+ * along the paths where the night had no light of its own.
+ *
+ * Bamboo and a woven basket on the beach, and only there. Everywhere else they
+ * are the island's wood, the one of the fences and the street lamps: the
+ * lamps' own beam with a bowl of four boards on it (`_post`).
  *
  * They come in groups of up to four, each on screen or not as one. Three
- * draws a group: the bamboo, the flames, and what lies on the ground and the
+ * draws a group: the stands, the flames, and what lies on the ground and the
  * air around (halos, pools of light and the contact shadow at each foot, in
  * one mesh). By day the flames are not drawn, and halos and pools shrink to
  * nothing: only the small shadows are left of that mesh. The three materials
@@ -31,6 +35,8 @@ import { falloff, smoothNoiseTexture } from './TSL/NoiseNodes.js'
  * No light of their own: the four point lights the materials take are in use
  * (see DefaultLighting). The pools are drawn, draped over the ground.
  */
+
+const BAMBOO_GROUPS = ['beach']
 
 /** In the order they catch. `lean`: degrees off the vertical, towards `to`
  *  (degrees, 0 = +x, 90 = towards the camera). `h`: height of the basket's rim.
@@ -75,7 +81,9 @@ const SUNK = 0.15                // of the cane, under the sand
 const CANE_R = 0.043
 const CUP = { h: 0.19, low: 0.066, high: 0.122 }
 const cupRadius = (t) => THREE.MathUtils.lerp(CUP.low, CUP.high, Math.sin(t * Math.PI / 2))
-const FLAME_H = 0.4
+// Of the wooden ones. `low`, `high`: half the bowl's width at its foot and its rim.
+const POST = { girth: 0.62, bowl: 0.2, low: 0.074, high: 0.128, thick: 0.022, bevel: 0.008 }
+const FLAME = { bamboo: 0.44, wood: 0.54 }       // metres for one flame unit
 const POOL_R = 1.9
 const POOL_LIFT = 0.014          // over the sand, plus a depth offset
 const HALO = 1, POOL = 0, SHADE = -1
@@ -94,7 +102,7 @@ export default class Torches {
 
         // One component a torch: 0 out, 1 burning, over 1 as it catches.
         this.uLit = uniform(new THREE.Vector4()).onObjectUpdate(({ object }) => object.userData.lit)
-        this.uGlow = uniform(1.35)
+        this.uGlow = uniform(1.05)
         this.uHalo = uniform(0.42)
         this.uHaloSize = uniform(0.7)
         this.uPool = uniform(0.3)
@@ -105,10 +113,11 @@ export default class Torches {
         if (this.debug?.active) this._debug()
     }
 
-    /** Waits for the atlas, which arrives late. */
+    /** Waits for the atlas and the lamp's model, which arrive late. */
     _build() {
-        const { tinyAtlas } = this.experience.resources.items
-        if (!tinyAtlas) return
+        const { tinyAtlas, postModel } = this.experience.resources.items
+        this.beam ??= postModel && tinyAtlas && lampPostBeam(postModel)
+        if (!this.beam) return
         const materials = { wood: this._woodMaterial(tinyAtlas), flames: this._flameMaterial(), light: this._lightMaterial() }
         let seed = 0
         for (const name in GROUPS) this.groups.push(this._group(name, GROUPS[name], materials, seed++ * 4))
@@ -117,9 +126,9 @@ export default class Torches {
 
     _group(name, torches, materials, firstSeed) {
         const wood = new PropBatch({ uv: 2, warm: 4 })
-        const flames = new PropBatch({ base: 4, pick: 4 })
+        const flames = new PropBatch({ base: 4, tall: 1, pick: 4 })
         const light = new PropBatch({ disc: 4, foot: 3, pick: 4 })
-        torches.forEach((torch, i) => this._torch(wood, flames, light, torch, i, firstSeed + i))
+        torches.forEach((torch, i) => this._torch(wood, flames, light, torch, i, firstSeed + i, BAMBOO_GROUPS.includes(name)))
 
         const lit = new THREE.Vector4()
         const mesh = (batch, material, part) => {
@@ -137,6 +146,7 @@ export default class Torches {
         }
         group.wood.castShadow = group.wood.receiveShadow = true
         group.light.renderOrder = 4
+        group.flames.renderOrder = 5     // over its own halo
 
         // The flames' geometry is teardrops at the origin (their `base` moves
         // them) and the halos open in the shader: both are culled by the
@@ -153,10 +163,10 @@ export default class Torches {
 
     // ── Geometry ────────────────────────────────────────────────────────────
 
-    _torch(wood, flames, light, torch, slot, index) {
+    _torch(wood, flames, light, torch, slot, index, bamboo) {
         const ground = (x, z) => this.experience.world?.groundHeightAt?.(x, z) ?? null
         const y = ground(torch.x, torch.z) ?? 0.204
-        const to = THREE.MathUtils.degToRad(torch.to), lean = THREE.MathUtils.degToRad(torch.lean)
+        const to = THREE.MathUtils.degToRad(torch.to), lean = THREE.MathUtils.degToRad(torch.lean * (bamboo ? 1 : 0.4))
         const stand = new THREE.Matrix4()
             .makeRotationAxis(new THREE.Vector3(Math.sin(to), 0, -Math.cos(to)), lean)
             .setPosition(torch.x, y, torch.z)
@@ -166,13 +176,59 @@ export default class Torches {
         const seat = new THREE.Vector3(0, torch.h - 0.045, 0).applyMatrix4(stand)
         const pick = [0, 0, 0, 0]
         pick[slot] = 1
-        /** A piece of bamboo: `uvAt(i)` for its colour. */
+        /** A piece of the stand: `uvAt(i)` for its colour. */
         const cane = (geometry, matrix, uvAt) => wood.add(geometry, matrix, (name, x, yy, z, i) => {
             if (name === 'uv') return uvAt(i)
             const near = Math.max(0, 1 - Math.max(0, seat.y - yy) / 0.6) ** 2
             return pick.map((mine) => mine * near)
         })
 
+        if (bamboo) this._bamboo(cane, at, stand, torch, index)
+        else this._post(cane, at, torch, index)
+
+        const collider = addPostCollider(this.experience.world?.physics, { x: torch.x, y, z: torch.z, h: torch.h })
+        if (collider) this.colliders.push(collider)
+
+        // The flame's card, put in its place by the shader. Its foot is inside
+        // the bowl. base: where, and its seed; the size goes in `tall`.
+        const seed = index * 7.31 + 1.7
+        const size = bamboo ? FLAME.bamboo : FLAME.wood
+        flames.add(flameCardGeometry(), still, (name) => name === 'pick' ? pick : name === 'tall' ? [size] : [seat.x, seat.y, seat.z, seed])
+
+        // disc: xy across the disc (-1..1), z which of the three, w the seed.
+        // foot: where a piece shrinks to when the torch is out.
+        const foot = [torch.x, y, torch.z]
+        const add = (geometry, matrix, what, disc, home, much = () => 1) => light.add(geometry, matrix, (name, x, yy, z, i) =>
+            name === 'pick' ? pick.map((mine) => mine * much(x, z)) : name === 'foot' ? home : [...disc(x, z, i), what, seed])
+
+        // Halo: a square with no size of its own, opened towards the camera.
+        const heart = [seat.x, seat.y + 0.17, seat.z]
+        const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]]
+        add(new THREE.PlaneGeometry(0, 0), new THREE.Matrix4().makeTranslation(...heart), HALO, (x, z, i) => corners[i], heart)
+
+        // Pool and shadow: rings laid on the sand vertex by vertex, so they
+        // take the dune's slope and bend with the planet as the ground does.
+        // Fainter over grass: its tufts stand through the pool and take none of
+        // it, and at full strength they were dark cut-outs on orange.
+        const onDirt = (x, z) => {
+            let dirt = 0
+            for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) dirt += this.experience.world?.isDirtAt?.(x + dx, z + dz) ? 0.2 : 0
+            return 0.25 + 0.75 * dirt
+        }
+        const lay = (what, cx, cz, reach, rings, lift, much) => {
+            const disc = new THREE.RingGeometry(0.001, reach, 20, rings).rotateX(-Math.PI / 2)
+            const p = disc.attributes.position
+            for (let i = 0; i < p.count; i++) {
+                const x = cx + p.getX(i), z = cz + p.getZ(i)
+                p.setXYZ(i, x, (ground(x, z) ?? y) + lift, z)
+            }
+            add(disc, still, what, (x, z) => [(x - cx) / reach, (z - cz) / reach], foot, much)
+        }
+        lay(SHADE, torch.x, torch.z, 0.27, 2, POOL_LIFT * 0.6)
+        lay(POOL, torch.x, torch.z, POOL_R, 7, POOL_LIFT, onDirt)
+    }
+
+    _bamboo(cane, at, stand, torch, index) {
         // The cane: four lengths, each swelling a little into the next knot.
         const top = torch.h - CUP.h + 0.02
         const profile = [], shade = []
@@ -208,47 +264,47 @@ export default class Torches {
         cane(new THREE.LatheGeometry(lining, 12), at(torch.h - CUP.h), () => BAMBOO(1))
         cane(new THREE.TorusGeometry(CUP.high, 0.013, 6, 16).rotateX(Math.PI / 2), at(torch.h), () => BAMBOO(0.3))
         cane(new THREE.CircleGeometry(CUP.high, 12).rotateX(-Math.PI / 2), at(torch.h - 0.008), () => ATLAS.iron(1))
+    }
 
-        const collider = addPostCollider(this.experience.world?.physics, { x: torch.x, y, z: torch.z, h: torch.h })
-        if (collider) this.colliders.push(collider)
+    /**
+     * The wooden one: the street lamps' beam, thinner, and on it a bowl of
+     * four boards leaning out, with an iron band round its foot.
+     */
+    _post(wood, at, torch, index) {
+        const { girth, bowl, low, high, thick, bevel } = POST
+        const yaw = Math.sin(index * 5.3) * 0.5
+        const foot = torch.h - bowl
+        const turned = (up) => at(up).multiply(new THREE.Matrix4().makeRotationY(yaw))
 
-        // Flame: a teardrop from 0 to 1, put in its place by the shader.
-        const seed = index * 7.31 + 1.7
-        const drop = [[0, 0], [0.6, 0.02], [0.88, 0.1], [1, 0.23], [0.93, 0.38], [0.74, 0.54], [0.5, 0.69], [0.27, 0.83], [0.1, 0.94], [0.001, 1]]
-            .map(([r, h]) => new THREE.Vector2(r, h))
-        flames.add(new THREE.LatheGeometry(drop, 14), still, (name) => name === 'pick' ? pick : [seat.x, seat.y, seat.z, seed])
+        const beamUv = this.beam.geometry.attributes.uv
+        wood(this.beam.geometry.clone(),
+            turned(-SUNK).scale(new THREE.Vector3(girth, (foot + SUNK) / this.beam.height, girth)),
+            (i) => [beamUv.getX(i), beamUv.getY(i)])
+        wood(new THREE.BoxGeometry(low * 2.5, 0.034, low * 2.5), turned(foot), () => ATLAS.iron(0.7))
 
-        // disc: xy across the disc (-1..1), z which of the three, w the seed.
-        // foot: where a piece shrinks to when the torch is out.
-        const foot = [torch.x, y, torch.z]
-        const add = (geometry, matrix, what, disc, home, much = () => 1) => light.add(geometry, matrix, (name, x, yy, z, i) =>
-            name === 'pick' ? pick.map((mine) => mine * much(x, z)) : name === 'foot' ? home : [...disc(x, z, i), what, seed])
-
-        // Halo: a square with no size of its own, opened towards the camera.
-        const heart = [seat.x, seat.y + FLAME_H * 0.42, seat.z]
-        const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]]
-        add(new THREE.PlaneGeometry(0, 0), new THREE.Matrix4().makeTranslation(...heart), HALO, (x, z, i) => corners[i], heart)
-
-        // Pool and shadow: rings laid on the sand vertex by vertex, so they
-        // take the dune's slope and bend with the planet as the ground does.
-        // Fainter over grass: its tufts stand through the pool and take none of
-        // it, and at full strength they were dark cut-outs on orange.
-        const onDirt = (x, z) => {
-            let dirt = 0
-            for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) dirt += this.experience.world?.isDirtAt?.(x + dx, z + dz) ? 0.2 : 0
-            return 0.4 + 0.6 * dirt
+        const lean = Math.atan2(high - low, bowl), side = Math.hypot(high - low, bowl)
+        for (let k = 0; k < 4; k++) {
+            // Not quite level at the top, like the arrows of the signposts.
+            const off = (n) => Math.sin(index * 12.9 + k * 7.7 + n * 3.1) * 0.007
+            const shape = new THREE.Shape()
+            shape.moveTo(-low, 0)
+            shape.lineTo(low, 0)
+            shape.lineTo(high + 0.004, side + off(1))
+            shape.lineTo(-high - 0.004, side + off(2))
+            shape.closePath()
+            const board = new THREE.ExtrudeGeometry(shape, {
+                depth: thick, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1
+            })
+            const p = board.attributes.position
+            const height = Array.from({ length: p.count }, (_, i) => p.getY(i) / side)
+            const tone = 0.25 * Math.abs(off(3)) / 0.007
+            board.rotateX(lean).translate(0, 0, low - thick / 2)
+            wood(board, turned(foot).multiply(new THREE.Matrix4().makeRotationY(k * Math.PI / 2)),
+                (i) => ATLAS.wood(0.95 - 0.8 * height[i] + tone))
         }
-        const lay = (what, cx, cz, reach, rings, lift, much) => {
-            const disc = new THREE.RingGeometry(0.001, reach, 20, rings).rotateX(-Math.PI / 2)
-            const p = disc.attributes.position
-            for (let i = 0; i < p.count; i++) {
-                const x = cx + p.getX(i), z = cz + p.getZ(i)
-                p.setXYZ(i, x, (ground(x, z) ?? y) + lift, z)
-            }
-            add(disc, still, what, (x, z) => [(x - cx) / reach, (z - cz) / reach], foot, much)
-        }
-        lay(SHADE, torch.x, torch.z, 0.27, 2, POOL_LIFT * 0.6)
-        lay(POOL, torch.x, torch.z, POOL_R, 7, POOL_LIFT, onDirt)
+        // The coals, seen from above: dark wood by day, and the flame lights them.
+        const inside = high - 0.02
+        wood(new THREE.PlaneGeometry(inside * 2, inside * 2).rotateX(-Math.PI / 2), turned(torch.h - 0.03), () => ATLAS.wood(1))
     }
 
     /** Five rounds of cells, in and out by turns. Every cell has its own
@@ -302,55 +358,24 @@ export default class Torches {
             .add(sin(time.mul(1.7).add(seed)).mul(0.035)).add(1)
     }
 
-    /**
-     * The campfire's flame (Fire.js) at the size of a candle: the same
-     * teardrop and colours, with a little noise that eats the tip.
-     *
-     * The shape comes from positionGeometry: positionLocal reaches the
-     * fragment already bent by the planet (see CLAUDE.md).
-     */
+    /** The campfire's drawing with fewer tongues: see TSL/FlameNodes.js. */
     _flameMaterial() {
         const material = new THREE.MeshBasicNodeMaterial()
         material.name = 'TorchesFlames'
         material.fog = false
-        material.side = THREE.DoubleSide
 
         const base = attribute('base', 'vec4')
-        const seed = base.w
         const lit = this.uLit.dot(attribute('pick', 'vec4'))
-        const P = positionGeometry
-        const h = P.y
+        // The shape comes from positionGeometry: positionLocal reaches the
+        // fragment already bent by the planet (see CLAUDE.md).
+        const P = positionGeometry.xy
+        material.positionNode = base.xyz.add(flameCard(P, attribute('tall', 'float').mul(lit)))
 
-        const t = time.add(seed.mul(9))
-        const sway = h.mul(h)
-        const wave = vec2(
-            sin(t.mul(2.3)).mul(0.1).add(sin(h.mul(4).sub(t.mul(6.1))).mul(0.055)),
-            cos(t.mul(1.9)).mul(0.07).add(cos(h.mul(3.4).sub(t.mul(5.2))).mul(0.045)))
-        const wide = lit.min(1).mul(0.112).mul(sin(t.mul(7.1)).mul(0.03).add(1))
-        const tall = lit.mul(FLAME_H).mul(this._flicker(seed))
-        material.positionNode = base.xyz.add(vec3(
-            P.x.mul(wide).add(wave.x.mul(sway).mul(lit)),
-            h.mul(tall),
-            P.z.mul(wide).add(wave.y.mul(sway).mul(lit))))
-
-        // Tongues: noise climbing the flame, that eats more the higher up.
-        const v = varying(vec3(P.x, h, P.z), 'vTorchFlame')
-        const height = v.y
-        const climb = time.mul(2.1).add(seed)
-        const grain = (x, y) => texture(smoothNoiseTexture, vec2(x, y).div(256)).r
-        const n = grain(v.x.mul(1.5).add(seed.mul(13)), height.mul(2.6).sub(climb.mul(1.5)))
-            .add(grain(v.z.mul(1.5).sub(seed.mul(17)), height.mul(3.6).sub(climb.mul(2.1)))).mul(0.5)
-        const left = n.sub(height.max(0).pow(2.6).mul(0.46))
-
-        const facing = normalWorld.dot(cameraPosition.sub(positionWorld).normalize()).abs().clamp(0, 1)
-        const outer = mix(color('#ff9a2a'), color('#ff4d12'), smoothstep(0.25, 0.95, height))
-        // The heart: low in the flame and where it looks at you.
-        const heart = facing.mul(facing).mul(falloff(0.72, 0.12, height))
-        const body = mix(outer, color('#ffd15c'), heart.mul(0.9))
-        // No pale rim: at the tip, where the noise eats most, it was a white cap.
-        material.colorNode = body.mul(this.uGlow)
-        material.opacityNode = smoothstep(0, 0.03, left)
-        material.alphaTest = 0.5       // cut out: solid, nothing to sort
+        const look = { glow: this.uGlow, sway: float(1) }
+        for (const name in FLAME_COLORS) look[name] = color(FLAME_COLORS[name])
+        const { color: rgb, inside } = flame(varying(P, 'vTorchFlame'), varying(time.add(base.w.mul(9))), TORCH, look)
+        material.colorNode = rgb
+        cutFlame(material, inside)
         excludeFromAO(material)
         return material
     }

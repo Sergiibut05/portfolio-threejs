@@ -133,10 +133,12 @@ Franja andable x −12,1..13,5 · z 35,1..49,1. El centro (x −5..7, z 38,5..45
 
 ## Fuego y antorchas
 
-Vienen de una crítica de Bruno Simon: el brillo blanco de la hoguera no pegaba con este mundo y la llama de la antorcha sí. Las dos comparten lenguaje: lenguas lisas, amarillo en el corazón y naranja en la punta. **Nada blanco**, ni borde claro ni color por encima de 1.
+Vienen de una crítica de Bruno Simon: el brillo blanco de la hoguera no pegaba con este mundo. **Nada blanco**, ni borde claro ni color por encima de 1, y **nada de ruido que se coma la llama**: un agujero se lee como un huevo vacío. También se probaron lágrimas 3D sólidas: parecían plástico.
 
-- **Hoguera** (`Fire.js`): varias lágrimas en una geometría (`TONGUES`; `LICKS` son las que se sueltan de la punta), sin ruido ni `alphaTest`. No es fuente de bloom: su resplandor es el halo, y de día no hay.
-- **Antorchas** (`Torches.js`): grupos de 1 a 4 en `GROUPS` (playa y caminos), 3 draws por grupo visible y los tres materiales compartidos. `uLit` es un `vec4` por grupo que se lee del objeto dibujado (`userData.lit`): un grupo no puede pasar de cuatro. Sin PointLight: la luz del suelo está pintada, sigue el terreno y se atenúa sobre la hierba, porque las matas no la reciben. Van con `lampFactor`, como las farolas.
+- **La llama** (`TSL/FlameNodes.js`) es una sola para hoguera y antorchas: un dibujo en una carta que mira a la cámara, lenguas fundidas entre sí (mínimo suave de distancias) y el color según la distancia al contorno. Las lenguas comparten el vaivén grande y las laterales son cortas: si se cruzan, se abre un hueco entre ellas. Va en el pase transparente DESPUÉS de su halo (`renderOrder` 5) y escribe profundidad: antes el halo la cortaba en horizontal.
+- **Hoguera** (`Fire.js`): la carta se adelanta 0,45 hacia la cámara por la línea de visión, así no se mueve en pantalla y las puntas de los troncos no la atraviesan. No es fuente de bloom: su resplandor es el halo, y de día no hay.
+- **Antorchas** (`Torches.js`): grupos de 1 a 4 en `GROUPS`, 3 draws por grupo visible y los tres materiales compartidos. `uLit` es un `vec4` por grupo que se lee del objeto dibujado (`userData.lit`): un grupo no puede pasar de cuatro. Sin PointLight: la luz del suelo está pintada, sigue el terreno y se atenúa sobre la hierba, porque las matas no la reciben. Van con `lampFactor`, como las farolas.
+- **Bambú solo en la playa** (`BAMBOO_GROUPS`). En el resto de la isla, la madera de vallas y farolas: la viga de `lampPostBeam` con un cuenco de cuatro tablas (`_post`).
 - Sitio para una antorcha nueva: donde empieza la hierba, fuera de cualquier copa (su bajo queda por debajo de la llama), sin colliders cerca y lejos de los tiros a portería.
 - **Luz de noche** (`CYCLE_STOPS`): la luna está al norte, así que las copas enseñan a la cámara la cara sin luz y viven solo de la ambiental. Más baja o más azul, los verdes y naranjas salen negros. Las estrellas van contenidas para que no se lleven la mirada.
 
