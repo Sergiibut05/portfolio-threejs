@@ -129,7 +129,16 @@ Franja andable x −12,1..13,5 · z 35,1..49,1. El centro (x −5..7, z 38,5..45
 - **Castillo** (`scene/SandCastle.js`): el volumen va pintado (`aOpen`, horneado al cargar), porque de noche casi toda la luz es ambiental y las caras se igualaban. Bandera, puerta y estrella se colocan sobre la geometría: comprobarlas si se reexporta `beach-things.glb`.
 - **Cangrejos** (`Crabs.js`): un `SkinnedMesh` para los tres. Un estado solo mueve metas de muelles (`CHANNELS`), nunca la pose: así cualquiera corta a otro sin saltos. No esquivan objetos: sus zonas (`LEFT`, `RIGHT`) deben quedar despejadas.
 - **Botella** (`BeachBottle.js`, `ui/BottleModal.js`): `_waterAt` repite en CPU el `level` de `TSL/SeaWaves.js`; si cambia uno, cambiar el otro. Cada nota (`game.bottle.notes`) cuenta algo que existe en el mundo: si se quita, quitar su nota.
-- **Antorchas** (`BeachTorches.js`): sin PointLight; la luz de la arena está pintada y sigue la duna. Un `vec4` (`uLit`) lleva las cuatro: con más hay que cambiarlo. Van con `lampFactor`, como las farolas.
+- **Antorchas**: ver «Fuego y antorchas».
+
+## Fuego y antorchas
+
+Vienen de una crítica de Bruno Simon: el brillo blanco de la hoguera no pegaba con este mundo y la llama de la antorcha sí. Las dos comparten lenguaje: lenguas lisas, amarillo en el corazón y naranja en la punta. **Nada blanco**, ni borde claro ni color por encima de 1.
+
+- **Hoguera** (`Fire.js`): varias lágrimas en una geometría (`TONGUES`; `LICKS` son las que se sueltan de la punta), sin ruido ni `alphaTest`. No es fuente de bloom: su resplandor es el halo, y de día no hay.
+- **Antorchas** (`Torches.js`): grupos de 1 a 4 en `GROUPS` (playa y caminos), 3 draws por grupo visible y los tres materiales compartidos. `uLit` es un `vec4` por grupo que se lee del objeto dibujado (`userData.lit`): un grupo no puede pasar de cuatro. Sin PointLight: la luz del suelo está pintada, sigue el terreno y se atenúa sobre la hierba, porque las matas no la reciben. Van con `lampFactor`, como las farolas.
+- Sitio para una antorcha nueva: donde empieza la hierba, fuera de cualquier copa (su bajo queda por debajo de la llama), sin colliders cerca y lejos de los tiros a portería.
+- **Luz de noche** (`CYCLE_STOPS`): la luna está al norte, así que las copas enseñan a la cámara la cara sin luz y viven solo de la ambiental. Más baja o más azul, los verdes y naranjas salen negros. Las estrellas van contenidas para que no se lleven la mirada.
 
 ## La casa por fuera
 

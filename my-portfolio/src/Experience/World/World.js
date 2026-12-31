@@ -20,7 +20,7 @@ import SignPost from './SignPost.js'
 import BeachFinds from './BeachFinds.js'
 import Crabs from './Crabs.js'
 import BeachBottle from './BeachBottle.js'
-import BeachTorches from './BeachTorches.js'
+import Torches from './Torches.js'
 import HouseChimney from './HouseChimney.js'
 import HousePlants from './HousePlants.js'
 import PlazaBirds from './PlazaBirds.js'
@@ -235,7 +235,7 @@ export default class World {
         this.beachFinds = new BeachFinds()
         this.crabs = new Crabs()
         this.beachBottle = new BeachBottle()
-        this.beachTorches = new BeachTorches()
+        this.torches = new Torches() // on the beach and along the paths
         // Somebody lives in the house.
         this.houseChimney = new HouseChimney()
         this.housePlants = new HousePlants()
@@ -660,7 +660,7 @@ export default class World {
         this.beachFinds?.update()
         this.crabs?.update()
         this.beachBottle?.update()
-        this.beachTorches?.update()
+        this.torches?.update()
         this.houseChimney?.update()
         this.housePlants?.update()
         this.plazaBirds?.update()

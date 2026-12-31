@@ -163,6 +163,10 @@ const CYCLE_STOPS = [
     // Each phase carries its own grading tint (`tint` + `tintStrength`) that is
     // multiplied onto the scene materials, plus the sky/light palette.
     // --- Deep night (kept readable: bluish, never pitch black) ---
+    // The moon is to the north, so every crown shows the camera its unlit side
+    // and lives off the ambient alone. With less of it than this, or bluer
+    // (which greens and oranges give nothing back of), the trees go black
+    // under a bright sky and the eye leaves the ground.
     // The night sky is Petit Planet's: deep navy overhead, opening up to a
     // clear mid blue at the horizon. Those hexes are NOT what lands on
     // screen -- ACES and the grade sit in between -- they were solved
@@ -171,14 +175,14 @@ const CYCLE_STOPS = [
     // colour is that bright because the gradient only gives it 38% weight
     // even at the horizon.
     { name: 'Midnight', t: 0.00, top: '#222a49', bottom: '#4b97f3', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
-      sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#41507f', ambInt: 0.62,
-      hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.55, moonInt: 0.60, nightFactor: 1.00,
-      tint: '#666f8f', tintStrength: 0.87 },
+      sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#626c96', ambInt: 0.78,
+      hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.66, moonInt: 0.60, nightFactor: 1.00,
+      tint: '#7b83a3', tintStrength: 0.87 },
     // --- First light (pre-dawn) ---
     { name: 'First light', t: 0.20, top: '#23305e', bottom: '#6a5078', sun: '#ffb27a', diskInt: 0.12, haloInt: 0.18,
-      sunLight: '#9a8fbe', sunLightInt: 0.65, amb: '#535878', ambInt: 0.62,
-      hemiSky: '#566aa0', hemiGround: '#5e5060', hemiInt: 0.55, moonInt: 0.22, nightFactor: 0.58,
-      tint: '#8a82b4', tintStrength: 0.94 },
+      sunLight: '#9a8fbe', sunLightInt: 0.65, amb: '#697093', ambInt: 0.78,
+      hemiSky: '#566aa0', hemiGround: '#5e5060', hemiInt: 0.66, moonInt: 0.22, nightFactor: 0.58,
+      tint: '#8c8cb6', tintStrength: 0.94 },
     // --- Sunrise (orange horizon) ---
     { name: 'Sunrise', t: 0.25, top: '#5577b8', bottom: '#ffae73', sun: '#ffd9a0', diskInt: 0.85, haloInt: 0.55,
       sunLight: '#ffcaa0', sunLightInt: 1.10, amb: '#b9bcd8', ambInt: 0.75,
@@ -206,14 +210,14 @@ const CYCLE_STOPS = [
       tint: '#c98354', tintStrength: 0.93 },
     // --- Dusk ---
     { name: 'Dusk', t: 0.82, top: '#2e3360', bottom: '#8a5a78', sun: '#ff9a66', diskInt: 0.30, haloInt: 0.35,
-      sunLight: '#9a86b6', sunLightInt: 0.60, amb: '#5a5e84', ambInt: 0.58,
-      hemiSky: '#48548e', hemiGround: '#5e5366', hemiInt: 0.52, moonInt: 0.28, nightFactor: 0.55,
-      tint: '#685f77', tintStrength: 0.87 },
+      sunLight: '#9a86b6', sunLightInt: 0.60, amb: '#6c7298', ambInt: 0.72,
+      hemiSky: '#48548e', hemiGround: '#5e5366', hemiInt: 0.62, moonInt: 0.28, nightFactor: 0.55,
+      tint: '#7b7c99', tintStrength: 0.87 },
     // --- Night falls ---
     { name: 'Night', t: 0.90, top: '#232b4b', bottom: '#4890e8', sun: '#223052', diskInt: 0.0, haloInt: 0.0,
-      sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#41507f', ambInt: 0.60,
-      hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.54, moonInt: 0.50, nightFactor: 0.95,
-      tint: '#394b8e', tintStrength: 0.87 }
+      sunLight: '#8a98cf', sunLightInt: 0.45, amb: '#626c96', ambInt: 0.75,
+      hemiSky: '#37456f', hemiGround: '#222a44', hemiInt: 0.65, moonInt: 0.50, nightFactor: 0.95,
+      tint: '#6b75a3', tintStrength: 0.87 }
 ]
 
 export default class Environment {
@@ -610,7 +614,7 @@ export default class Environment {
         this.uStarCells = uniform(34)
         this.uStarFill = uniform(0.62)
         this.uStarSize = uniform(1.0)
-        this.uStarBrightness = uniform(1.0)
+        this.uStarBrightness = uniform(0.8)
         this.uStarTwinkle = uniform(1.0)
         // Big puffy stars. Angular radius in radians (0.032 = 3.7 degrees
         // across, about half the moon as in the reference), brightness of the
@@ -619,10 +623,10 @@ export default class Environment {
         // horizon: the strip of sky the follow camera has between its top edge
         // and the treetops. With 5 they landed on that edge, cut in half.
         this.uBigStarCells = uniform(6)
-        this.uBigStarFill = uniform(0.6)
-        this.uBigStarSize = uniform(0.032)
-        this.uBigStarBrightness = uniform(1.0)
-        this.uBigStarGlow = uniform(1.0)
+        this.uBigStarFill = uniform(0.45)
+        this.uBigStarSize = uniform(0.027)
+        this.uBigStarBrightness = uniform(0.85)
+        this.uBigStarGlow = uniform(0.55)
         // How far below the true horizon the field reaches, as the sine of the
         // angle. The planet's curve drops the island's edge, so from the
         // follow camera ALL the sky in frame is below the horizon (its top row

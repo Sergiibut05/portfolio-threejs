@@ -11,31 +11,65 @@ import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 import { falloff, smoothNoiseTexture } from './TSL/NoiseNodes.js'
 
 /**
- * BeachTorches — four low bamboo torches, a pair around each two deckchairs.
+ * Torches — low bamboo torches: a pair around each two deckchairs on the
+ * beach, and along the paths where the night had no light of its own.
  *
- * Three draws for the four of them: the bamboo, the flames, and what lies on
- * the sand and the air around (halos, pools of light and the contact shadow
- * at each foot, in one mesh). By day the flames are not drawn, and halos and
- * pools shrink to nothing: only the four small shadows are left of that mesh.
+ * They come in groups of up to four, each on screen or not as one. Three
+ * draws a group: the bamboo, the flames, and what lies on the ground and the
+ * air around (halos, pools of light and the contact shadow at each foot, in
+ * one mesh). By day the flames are not drawn, and halos and pools shrink to
+ * nothing: only the small shadows are left of that mesh. The three materials
+ * are shared by all the groups.
  *
  * They catch with the street lamps (Environment.lampFactor), one after
  * another, each with a little flare. That part runs on the clock and not on
  * the lamps' curve, which takes as long as dusk does: a flare in slow motion
- * is not one. The state of the four travels in one vec4 (`uLit`), and every
- * vertex says which is its own with `pick`, a one-hot vec4.
+ * is not one. The state of a group travels in one vec4 (`uLit`, read off the
+ * mesh being drawn), and every vertex says which is its own with `pick`, a
+ * one-hot vec4.
  *
  * No light of their own: the four point lights the materials take are in use
- * (see DefaultLighting). The pools are drawn, draped over the sand.
+ * (see DefaultLighting). The pools are drawn, draped over the ground.
  */
 
 /** In the order they catch. `lean`: degrees off the vertical, towards `to`
- *  (degrees, 0 = +x, 90 = towards the camera). `h`: height of the basket's rim. */
-const TORCHES = [
-    { x: -9.45, z: 41.3, h: 1.3, lean: 5, to: 200 },
-    { x: -4.95, z: 38.8, h: 1.4, lean: 4, to: 20 },
-    { x: 7.4, z: 39.0, h: 1.38, lean: 4.5, to: 165 },
-    { x: 12.95, z: 41.1, h: 1.28, lean: 5, to: -15 }
-]
+ *  (degrees, 0 = +x, 90 = towards the camera). `h`: height of the basket's rim.
+ *  On the paths they stand where the grass begins, clear of every crown: a
+ *  crown's underside is lower than the flame. */
+const GROUPS = {
+    beach: [
+        { x: -9.45, z: 41.3, h: 1.3, lean: 5, to: 200 },
+        { x: -4.95, z: 38.8, h: 1.4, lean: 4, to: 20 },
+        { x: 7.4, z: 39.0, h: 1.38, lean: 4.5, to: 165 },
+        { x: 12.95, z: 41.1, h: 1.28, lean: 5, to: -15 }
+    ],
+    // The crossroads before the bridge, round the signpost.
+    crossroads: [
+        { x: -23.75, z: 2.8, h: 1.36, lean: 3, to: -60 },
+        { x: -25.3, z: 6.45, h: 1.3, lean: 4, to: 40 },
+        { x: -31.15, z: 3.05, h: 1.38, lean: 3.5, to: 230 },
+        { x: -28.55, z: 8.5, h: 1.32, lean: 4, to: 170 }
+    ],
+    // The long way round to the beach, with the turning to the social corner.
+    south: [
+        { x: -23.1, z: 17.45, h: 1.36, lean: 4, to: 15 },
+        { x: -20, z: 27, h: 1.32, lean: 3.5, to: 150 },
+        { x: -10.9, z: 23.65, h: 1.38, lean: 4, to: -80 },
+        { x: -4, z: 27.35, h: 1.3, lean: 4, to: 220 }
+    ],
+    // From there up to the pitch.
+    east: [
+        { x: 3.85, z: 27, h: 1.34, lean: 4, to: 40 },
+        { x: 11.85, z: 20.05, h: 1.36, lean: 3.5, to: 200 }
+    ],
+    plaza: [
+        { x: -4.65, z: -1.55, h: 1.34, lean: 3.5, to: 210 }
+    ],
+    projects: [
+        { x: -39.2, z: 5.85, h: 1.3, lean: 4, to: 60 },
+        { x: -52.3, z: 2.4, h: 1.36, lean: 3.5, to: 200 }      // behind the goal line
+    ]
+}
 
 const SUNK = 0.15                // of the cane, under the sand
 const CANE_R = 0.043
@@ -51,21 +85,21 @@ const TWINE = (k) => [0.0625, 0.76 + 0.22 * k]
 /** The peach-wood ramp next to the fences' own: the same family, paler. */
 const BAMBOO = (k) => [0.6875, 0.02 + 0.21 * k]
 
-export default class BeachTorches {
+export default class Torches {
     constructor() {
         this.experience = new Experience()
         this.scene = this.experience.scene
         this.debug = this.experience.debug
         this.colliders = []
 
-        this.uLit = uniform(new THREE.Vector4())     // one each: 0 out, 1 burning, over 1 as it catches
+        // One component a torch: 0 out, 1 burning, over 1 as it catches.
+        this.uLit = uniform(new THREE.Vector4()).onObjectUpdate(({ object }) => object.userData.lit)
         this.uGlow = uniform(1.35)
         this.uHalo = uniform(0.42)
         this.uHaloSize = uniform(0.7)
         this.uPool = uniform(0.3)
 
-        this.state = TORCHES.map(() => ({ on: false, age: 9 }))
-        this._wait = 0
+        this.groups = []
 
         this._build()
         if (this.debug?.active) this._debug()
@@ -75,37 +109,51 @@ export default class BeachTorches {
     _build() {
         const { tinyAtlas } = this.experience.resources.items
         if (!tinyAtlas) return
+        const materials = { wood: this._woodMaterial(tinyAtlas), flames: this._flameMaterial(), light: this._lightMaterial() }
+        let seed = 0
+        for (const name in GROUPS) this.groups.push(this._group(name, GROUPS[name], materials, seed++ * 4))
+        this.ready = true
+    }
+
+    _group(name, torches, materials, firstSeed) {
         const wood = new PropBatch({ uv: 2, warm: 4 })
         const flames = new PropBatch({ base: 4, pick: 4 })
         const light = new PropBatch({ disc: 4, foot: 3, pick: 4 })
-        TORCHES.forEach((torch, i) => this._torch(wood, flames, light, torch, i))
+        torches.forEach((torch, i) => this._torch(wood, flames, light, torch, i, firstSeed + i))
 
-        this.wood = new THREE.Mesh(wood.build(), this._woodMaterial(tinyAtlas))
-        this.wood.name = 'BeachTorchesWood'
-        this.wood.castShadow = this.wood.receiveShadow = true
-
-        // The flames' geometry is four teardrops at the origin (their `base`
-        // moves them) and the halos open in the shader: both are culled by
-        // the bamboo's bounds.
-        const bounds = this.wood.geometry.boundingSphere.clone()
-        bounds.radius += 2
-        this.flames = new THREE.Mesh(flames.build(), this._flameMaterial())
-        this.flames.name = 'BeachTorchesFlames'
-        this.light = new THREE.Mesh(light.build(), this._lightMaterial())
-        this.light.name = 'BeachTorchesLight'
-        this.light.renderOrder = 4
-        for (const mesh of [this.flames, this.light]) {
-            mesh.geometry.boundingSphere = bounds.clone()
-            mesh.layers.set(FX_NO_OCCLUDE_LAYER)     // no say in the outlines
+        const lit = new THREE.Vector4()
+        const mesh = (batch, material, part) => {
+            const m = new THREE.Mesh(batch.build(), material)
+            m.name = `Torches_${name}_${part}`
+            m.userData.lit = lit
+            this.scene.add(m)
+            return m
         }
-        this.flames.visible = false
-        this.scene.add(this.wood, this.flames, this.light)
-        this.ready = true
+        const group = {
+            wood: mesh(wood, materials.wood, 'wood'),
+            flames: mesh(flames, materials.flames, 'flames'),
+            light: mesh(light, materials.light, 'light'),
+            lit, state: torches.map(() => ({ on: false, age: 9 })), wait: 0
+        }
+        group.wood.castShadow = group.wood.receiveShadow = true
+        group.light.renderOrder = 4
+
+        // The flames' geometry is teardrops at the origin (their `base` moves
+        // them) and the halos open in the shader: both are culled by the
+        // bamboo's bounds.
+        const bounds = group.wood.geometry.boundingSphere.clone()
+        bounds.radius += 2
+        for (const m of [group.flames, group.light]) {
+            m.geometry.boundingSphere = bounds.clone()
+            m.layers.set(FX_NO_OCCLUDE_LAYER)     // no say in the outlines
+        }
+        group.flames.visible = false
+        return group
     }
 
     // ── Geometry ────────────────────────────────────────────────────────────
 
-    _torch(wood, flames, light, torch, index) {
+    _torch(wood, flames, light, torch, slot, index) {
         const ground = (x, z) => this.experience.world?.groundHeightAt?.(x, z) ?? null
         const y = ground(torch.x, torch.z) ?? 0.204
         const to = THREE.MathUtils.degToRad(torch.to), lean = THREE.MathUtils.degToRad(torch.lean)
@@ -117,7 +165,7 @@ export default class BeachTorches {
 
         const seat = new THREE.Vector3(0, torch.h - 0.045, 0).applyMatrix4(stand)
         const pick = [0, 0, 0, 0]
-        pick[index] = 1
+        pick[slot] = 1
         /** A piece of bamboo: `uvAt(i)` for its colour. */
         const cane = (geometry, matrix, uvAt) => wood.add(geometry, matrix, (name, x, yy, z, i) => {
             if (name === 'uv') return uvAt(i)
@@ -173,8 +221,8 @@ export default class BeachTorches {
         // disc: xy across the disc (-1..1), z which of the three, w the seed.
         // foot: where a piece shrinks to when the torch is out.
         const foot = [torch.x, y, torch.z]
-        const add = (geometry, matrix, what, disc, home) => light.add(geometry, matrix, (name, x, yy, z, i) =>
-            name === 'pick' ? pick : name === 'foot' ? home : [...disc(x, z, i), what, seed])
+        const add = (geometry, matrix, what, disc, home, much = () => 1) => light.add(geometry, matrix, (name, x, yy, z, i) =>
+            name === 'pick' ? pick.map((mine) => mine * much(x, z)) : name === 'foot' ? home : [...disc(x, z, i), what, seed])
 
         // Halo: a square with no size of its own, opened towards the camera.
         const heart = [seat.x, seat.y + FLAME_H * 0.42, seat.z]
@@ -183,17 +231,24 @@ export default class BeachTorches {
 
         // Pool and shadow: rings laid on the sand vertex by vertex, so they
         // take the dune's slope and bend with the planet as the ground does.
-        const lay = (what, cx, cz, reach, rings, lift) => {
+        // Fainter over grass: its tufts stand through the pool and take none of
+        // it, and at full strength they were dark cut-outs on orange.
+        const onDirt = (x, z) => {
+            let dirt = 0
+            for (const [dx, dz] of [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]]) dirt += this.experience.world?.isDirtAt?.(x + dx, z + dz) ? 0.2 : 0
+            return 0.4 + 0.6 * dirt
+        }
+        const lay = (what, cx, cz, reach, rings, lift, much) => {
             const disc = new THREE.RingGeometry(0.001, reach, 20, rings).rotateX(-Math.PI / 2)
             const p = disc.attributes.position
             for (let i = 0; i < p.count; i++) {
                 const x = cx + p.getX(i), z = cz + p.getZ(i)
                 p.setXYZ(i, x, (ground(x, z) ?? y) + lift, z)
             }
-            add(disc, still, what, (x, z) => [(x - cx) / reach, (z - cz) / reach], foot)
+            add(disc, still, what, (x, z) => [(x - cx) / reach, (z - cz) / reach], foot, much)
         }
         lay(SHADE, torch.x, torch.z, 0.27, 2, POOL_LIFT * 0.6)
-        lay(POOL, torch.x, torch.z, POOL_R, 7, POOL_LIFT)
+        lay(POOL, torch.x, torch.z, POOL_R, 7, POOL_LIFT, onDirt)
     }
 
     /** Five rounds of cells, in and out by turns. Every cell has its own
@@ -233,7 +288,7 @@ export default class BeachTorches {
      *  `warm` is `pick` times how much each vertex gets. */
     _woodMaterial(map) {
         const material = createStylizedPropNodeMaterial({ map })
-        material.name = 'BeachTorchesWood'
+        material.name = 'TorchesWood'
         const base = vec4(material.outputNode)
         const warm = varying(this.uLit.dot(attribute('warm', 'vec4')))
         material.outputNode = vec4(base.rgb.mul(vec3(2.6, 1.25, 0.35).mul(warm).add(1)), base.a)
@@ -249,15 +304,14 @@ export default class BeachTorches {
 
     /**
      * The campfire's flame (Fire.js) at the size of a candle: the same
-     * teardrop, colours and burning edge, but with the noise measured across
-     * the flame. The campfire's is in metres and here it would be one grain.
+     * teardrop and colours, with a little noise that eats the tip.
      *
      * The shape comes from positionGeometry: positionLocal reaches the
      * fragment already bent by the planet (see CLAUDE.md).
      */
     _flameMaterial() {
         const material = new THREE.MeshBasicNodeMaterial()
-        material.name = 'BeachTorchesFlames'
+        material.name = 'TorchesFlames'
         material.fog = false
         material.side = THREE.DoubleSide
 
@@ -286,15 +340,15 @@ export default class BeachTorches {
         const grain = (x, y) => texture(smoothNoiseTexture, vec2(x, y).div(256)).r
         const n = grain(v.x.mul(1.5).add(seed.mul(13)), height.mul(2.6).sub(climb.mul(1.5)))
             .add(grain(v.z.mul(1.5).sub(seed.mul(17)), height.mul(3.6).sub(climb.mul(2.1)))).mul(0.5)
-        const left = n.sub(height.max(0).pow(2.2).mul(0.66))
+        const left = n.sub(height.max(0).pow(2.6).mul(0.46))
 
         const facing = normalWorld.dot(cameraPosition.sub(positionWorld).normalize()).abs().clamp(0, 1)
         const outer = mix(color('#ff9a2a'), color('#ff4d12'), smoothstep(0.25, 0.95, height))
         // The heart: low in the flame and where it looks at you.
         const heart = facing.mul(facing).mul(falloff(0.72, 0.12, height))
-        const body = mix(outer, color('#ffdf8a'), heart.mul(0.9))
-        const edge = falloff(0.13, 0.02, left)
-        material.colorNode = mix(body, color('#ffe9a8'), edge.mul(0.75)).mul(this.uGlow)
+        const body = mix(outer, color('#ffd15c'), heart.mul(0.9))
+        // No pale rim: at the tip, where the noise eats most, it was a white cap.
+        material.colorNode = body.mul(this.uGlow)
         material.opacityNode = smoothstep(0, 0.03, left)
         material.alphaTest = 0.5       // cut out: solid, nothing to sort
         excludeFromAO(material)
@@ -308,7 +362,7 @@ export default class BeachTorches {
      */
     _lightMaterial() {
         const material = new THREE.MeshBasicNodeMaterial()
-        material.name = 'BeachTorchesLight'
+        material.name = 'TorchesLight'
         material.fog = false
         const disc = attribute('disc', 'vec4')
         const isHalo = disc.z.max(0), isShade = disc.z.negate().max(0)
@@ -352,40 +406,45 @@ export default class BeachTorches {
         const arrive = this._night === undefined
         this._night = night
         this._still = true
-        this._wait -= dt
 
+        for (const group of this.groups) this._burn(group, night, dt, arrive)
+    }
+
+    _burn(group, night, dt, arrive) {
+        const { state, lit } = group
         let any = false
-        this.state.forEach((s, i) => {
-            const on = night > (i + 0.5) / TORCHES.length * 0.8
+        group.wait -= dt
+        state.forEach((s, i) => {
+            const on = night > (i + 0.5) / state.length * 0.8
             if (arrive) s.on = on
             else if (s.on !== on) {
                 // Never two at once, however fast the hour goes by.
-                if (this._wait <= 0) { s.on = on; s.age = 0; this._wait = 0.45 }
+                if (group.wait <= 0) { s.on = on; s.age = 0; group.wait = 0.45 }
                 this._still = false
             }
             s.age += dt
             if (s.age < 1.2) this._still = false
-            const lit = s.on ? 1 - Math.exp(-5.5 * s.age) * Math.cos(9 * s.age) : Math.max(0, 1 - s.age * 2.5)
-            this.uLit.value.setComponent(i, lit)
-            any ||= lit > 0.001
+            const k = s.on ? 1 - Math.exp(-5.5 * s.age) * Math.cos(9 * s.age) : Math.max(0, 1 - s.age * 2.5)
+            lit.setComponent(i, k)
+            any ||= k > 0.001
         })
-        this.flames.visible = any
+        group.flames.visible = any
     }
 
     destroy() {
-        for (const mesh of [this.wood, this.flames, this.light]) {
-            mesh?.removeFromParent()
-            mesh?.geometry.dispose()
-            mesh?.material.dispose()
+        for (const { wood, flames, light } of this.groups) for (const mesh of [wood, flames, light]) {
+            mesh.removeFromParent()
+            mesh.geometry.dispose()
+            mesh.material.dispose()
         }
     }
 
     _debug() {
-        const f = this.debug.ui.addFolder('Antorchas de la playa')
+        const f = this.debug.ui.addFolder('Antorchas')
         f.close()
         f.add(this.uGlow, 'value', 0, 3, 0.05).name('Brillo de la llama')
         f.add(this.uHalo, 'value', 0, 1.5, 0.01).name('Halo')
         f.add(this.uHaloSize, 'value', 0.1, 1.5, 0.01).name('Tamaño del halo')
-        f.add(this.uPool, 'value', 0, 1, 0.01).name('Luz en la arena')
+        f.add(this.uPool, 'value', 0, 1, 0.01).name('Luz en el suelo')
     }
 }
