@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import {
     cameraPosition, instancedArray, instanceIndex,
-    hash, sin, cos, vec3, vec4, float, uniform,
+    hash, sin, cos, vec2, vec3, vec4, float, uniform,
     attribute, color as tint, uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { FLAME_COLORS, aura, flame, flameGeometry } from './TSL/FlameNodes.js'
+import { FLAME_COLORS, aura, flame, flameGeometry, tongueGeometry, tongues } from './TSL/FlameNodes.js'
 import { excludeFromAO, excludeFromAOByCoverage, ignoreAO } from './aoMask.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
 import { ATLAS, PropBatch } from './scene/PropParts.js'
@@ -37,6 +37,7 @@ const CROSSING = 0.66       // how high they meet
  *
  *   - Aura: red, round the fire, day and night. Halo: a wide one, only at night.
  *   - Flame: two shells in one draw, after both of them.
+ *   - Tongues: what comes off the top, in two draws: their red trails and them.
  *   - Logs: lit by themselves, not by the sun.
  *   - Bed: coals round their feet over scorched sand.
  *   - Embers: a few sparks, only at night.
@@ -66,8 +67,10 @@ export default class Fire {
         this.uSwayAmt    = uniform(1.0)    // how much the tips sway
         this.uSpeed      = uniform(1.0)
         this.uFlameGlow  = uniform(1.0)
-        this.uAuraColor  = uniform(new THREE.Color('#ff3c0e'))
-        this.uAuraAmount = uniform(0.42)
+        this.uTrailColor  = uniform(new THREE.Color('#ff4a0e'))
+        this.uTrailAmount = uniform(0.55)
+        this.uAuraColor  = uniform(new THREE.Color('#ff5014'))
+        this.uAuraAmount = uniform(0.38)
         this.flameColors = FLAME_COLORS.map((c) => uniform(new THREE.Color(c)))
 
         // ── Embers ──
@@ -97,6 +100,7 @@ export default class Fire {
         this._debugScale = { value: 1.2 }
 
         this._buildFlames()
+        this._buildTongues()
         this._buildAura()
         this._buildEmbers()
         this._buildGlow()
@@ -138,6 +142,41 @@ export default class Fire {
         this.flameMesh.frustumCulled = false       // positions live in instance data
         this.scene.add(this.flameMesh)
         this.flameMaterial = material
+    }
+
+    _buildTongues() {
+        const fire = this._flameBuffer.toAttribute()
+        const t = time.mul(this.uSpeed).add(hash(instanceIndex).mul(100.0))
+        const make = (name, trail) => {
+            const { position, color, alpha } = tongues(positionGeometry.xy, fire.xyz, t,
+                { colors: this.flameColors, sway: this.uSwayAmt }, trail)
+            const material = new THREE.MeshBasicNodeMaterial()
+            material.name = name
+            material.positionNode = fire.xyz.add(position.mul(fire.w).mul(this.uFlameSize))
+            material.fog = false
+            material.transparent = true
+            material.side = THREE.DoubleSide
+            material.forceSinglePass = true
+            material.colorNode = trail ? this.uTrailColor : color.mul(this.uFlameGlow)
+            material.opacityNode = trail ? alpha.mul(this.uTrailAmount) : alpha
+            if (trail) {
+                material.depthWrite = false
+                ignoreAO(material)
+            } else {
+                material.alphaTest = 0.06
+                excludeFromAOByCoverage(material, alpha)
+            }
+            const mesh = new THREE.Mesh(tongueGeometry(), material)
+            mesh.name = name
+            mesh.count = 1
+            mesh.renderOrder = trail ? 4.5 : 5.5    // the trail under the flame, the tongues over it
+            mesh.visible = false
+            mesh.frustumCulled = false
+            this.scene.add(mesh)
+            return mesh
+        }
+        this.trailMesh = make('FireTrails', true)
+        this.tongueMesh = make('FireTongues', false)
     }
 
     _buildAura() {
@@ -298,7 +337,8 @@ export default class Fire {
 
         const material = new THREE.SpriteNodeMaterial()
         material.positionNode = worldPos
-        material.scaleNode = this.uEmberSize.mul(fireScale).mul(float(1.0).sub(c.mul(0.55)))
+        // A short streak, not a dot: a spark is its own trail.
+        material.scaleNode = vec2(0.5, 2.4).mul(this.uEmberSize).mul(fireScale).mul(float(1.0).sub(c.mul(0.55)))
         material.outputNode = vec4(
             this.uEmberColor.mul(glow).mul(this.uEmberBrightness),
             glow.mul(fade).mul(this.uGlowNight)
@@ -409,10 +449,10 @@ export default class Fire {
         this._glowBuffer.value.needsUpdate = true
         this._emberBuffer.value.needsUpdate = true
 
-        this.flameMesh.count = this.auraMesh.count = this.fireCount
+        this.flameMesh.count = this.auraMesh.count = this.trailMesh.count = this.tongueMesh.count = this.fireCount
         this.glowMesh.count = this.fireCount
         this.emberMesh.count = this.fireCount * this.embersPerFire
-        this.flameMesh.visible = this.auraMesh.visible = true
+        this.flameMesh.visible = this.auraMesh.visible = this.trailMesh.visible = this.tongueMesh.visible = true
         this.glowMesh.visible = true
         this.emberMesh.visible = true
 
@@ -534,6 +574,9 @@ export default class Fire {
         fShape.addColor({ value: this.uAuraColor.value }, 'value').name('Aura')
         fShape.add(this.uAuraAmount, 'value', 0.0, 1.0, 0.02).name('Aura amount')
 
+        fShape.addColor({ value: this.uTrailColor.value }, 'value').name('Trails')
+        fShape.add(this.uTrailAmount, 'value', 0.0, 1.0, 0.02).name('Trails amount')
+
         // ── Embers ─────────────────────────────────────────────────────
         const fEmber = root.addFolder('Embers')
         fEmber.addColor({ value: this.uEmberColor.value }, 'value').name('Color')
@@ -567,7 +610,7 @@ export default class Fire {
     }
 
     dispose() {
-        for (const mesh of [this.flameMesh, this.auraMesh, this.logMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
+        for (const mesh of [this.flameMesh, this.auraMesh, this.trailMesh, this.tongueMesh, this.logMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
             if (!mesh) continue
             this.scene.remove(mesh)
             mesh.geometry?.dispose()

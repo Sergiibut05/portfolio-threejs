@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import {
-    abs, attribute, cameraPosition, cos, exp, float, floor, fract, log, max, mix, mod,
-    sin, smoothstep, varying, vec2, vec3
+    abs, attribute, cameraPosition, cos, exp, float, floor, fract, fwidth, hash, max, mix, positionWorld,
+    sign, sin, smoothstep, varying, vec2, vec3, vec4
 } from 'three/tsl'
 
 /**
@@ -13,9 +13,12 @@ import {
  * in front of the fire, from wherever you look; the heart, paler, is inside the
  * teepee and shows through the gaps.
  *
- * A tongue is a leaf with a life: born inside the body, it climbs, thins and
- * ends. Body and leaves are joined by a smooth maximum, so they part with a
- * neck. Nothing here is noise against a threshold: no holes.
+ * The tongues are apart (tongues()): each one a column that shoots up out of
+ * the body, comes away and is used up FROM BELOW, leaving a soft red trail.
+ * Every time round it is another one, in another place. As leaves cut out of
+ * the shells they joined side by side and came off as a crown, all at once.
+ *
+ * Nothing here is noise against a threshold: no holes.
  *
  * Flame units: about 1.3 tall, standing on y = 0.
  */
@@ -23,7 +26,7 @@ import {
 /** r: radius at the foot. body: how high the solid part is between its peaks. */
 const SHELLS = [
     { r: 0.345, body: 0.47, far: true },
-    { r: 0.19, body: 0.72, far: false }
+    { r: 0.19, body: 0.44, far: false }
 ]
 const TOP = 1.5
 
@@ -56,8 +59,8 @@ export function flameGeometry(around = 40, up = 20) {
 
 /** Outline by height, 1 at the foot: full low down, then a column. */
 const outline = (h) => exp(h.mul(h).mul(h).mul(-2.6)).mul(0.66).add(0.34)
-/** The heart's: shut where the logs cross, so it never covers them, and open again between their ends. */
-const heartOutline = (h) => exp(h.mul(h).mul(-6)).mul(0.9).add(0.1).add(smoothstep(0.7, 0.92, h).mul(0.34))
+/** The heart's: shut where the logs cross, so it never covers them. */
+const heartOutline = (h) => exp(h.mul(h).mul(-6)).mul(0.9).add(0.1)
 
 const swayAt = (h, t, sway) => vec2(
     h.mul(h).mul(0.07).mul(sin(t.mul(1.9))).add(h.mul(0.03).mul(sin(h.mul(6).sub(t.mul(6))))),
@@ -87,34 +90,134 @@ export function flame(shape, t, u) {
     const k = varying(data.z, 'vFlameShell').round(), y = at.y
     const a = at.x.add(sin(y.mul(8).sub(t.mul(6.5)).add(k)).mul(0.16)).add(k.mul(0.7))
 
-    // Whole numbers picked by a golden ratio: a sin() hash of an interpolated
-    // value is not the same in every pixel of one tongue.
-    const leaf = (x, many, salt, rate) => {
-        const p = x.div(Math.PI * 2).mul(many)
-        const id = mod(floor(p), many).add(k.mul(9)).add(salt)
-        const pace = fract(id.mul(0.7549)).mul(0.35).add(0.85).mul(rate)
-        const age = fract(t.mul(pace).add(fract(id.mul(0.618))))
-        const half = mix(float(0.36), float(0.1), age)
-        const q = y.sub(mix(float(0.42), float(1.26), age)).div(half)
-        // Round below and pointed above.
-        const wide = q.add(1).max(0).sqrt().mul(q.oneMinus().max(0)).mul(0.92)
-        return wide.mul(mix(float(0.95), float(0.5), age)).sub(abs(fract(p).sub(0.5)).mul(2))
-            .sub(max(abs(q).sub(1), 0))
-    }
     // Pointed peaks that wander round it; both close after a full turn.
     const peak = (many, pace) => abs(sin(a.mul(many).add(t.mul(pace)))).oneMinus()
-    const edge = varying(data.y, 'vFlameBody').add(peak(1.5, 1.1).mul(0.32)).add(peak(2.5, -1.7).mul(0.17))
-    const body = edge.sub(y).mul(3.2).min(1)
-    const first = leaf(a, 4, 0, 1.0), second = leaf(a.add(0.6), 3, 5, 0.75)
-    // Smooth maximum: what joins a tongue to the body while it pulls away.
-    const S = 9
-    const field = log(exp(body.mul(S)).add(exp(first.mul(S))).add(exp(second.mul(S)))).div(S)
+    const edge = varying(data.y, 'vFlameBody').add(peak(1.5, 1.1).mul(0.32).add(peak(2.5, -1.7).mul(0.17)).mul(k.mul(-0.6).add(1)))
+    // A peak seen edge-on is a hair that flickers: lower it there.
+    const look = cameraPosition.sub(positionWorld).xz.normalize()
+    const facing = abs(vec2(cos(at.x), sin(at.x)).dot(look))
+    const thin = smoothstep(0.1, 0.55, facing).oneMinus().mul(smoothstep(0.55, 0.85, y)).mul(0.5)
+    const field = edge.sub(y).sub(thin)
 
-    const warm = smoothstep(0.78, 1.06, y), red = smoothstep(1.0, 1.28, y)
     const own = mix(u.colors[0], u.colors[1], k)
-    const rim = smoothstep(0.02, 0.2, field).oneMinus().mul(0.45)
-    const color = mix(mix(own, u.colors[2], max(warm, rim)), u.colors[3], red)
-    const alpha = smoothstep(0.02, 0.1, field).mul(mix(float(1), float(0.6), red))
+    const rim = smoothstep(0.0, 0.05, field).oneMinus().mul(0.4)
+    const color = mix(own, u.colors[2], max(smoothstep(0.84, 1.15, y), rim))
+    const alpha = field.div(fwidth(field).max(1e-4)).add(0.5).clamp(0, 1)
+    return { position, color, alpha }
+}
+
+// ───────────────────────────────────────────────────────────── Tongues ──
+
+/** From: how high it is born and its tail; to: how high it gets; out: how far
+ *  from the axis; wide: half its width; pace: lives per second. */
+const TONGUES = [
+    { from: 0.62, tail: 0.34, to: 1.34, out: 0.13, wide: 0.105, pace: 1.05 },
+    { from: 0.60, tail: 0.34, to: 1.24, out: 0.15, wide: 0.088, pace: 1.25 },
+    { from: 0.62, tail: 0.36, to: 1.42, out: 0.09, wide: 0.092, pace: 0.95 },
+    { from: 0.60, tail: 0.34, to: 1.18, out: 0.16, wide: 0.080, pace: 1.40 },
+    { from: 0.62, tail: 0.36, to: 1.28, out: 0.11, wide: 0.098, pace: 1.15 },
+    // Low ones that lick up the sides.
+    { from: 0.34, tail: 0.10, to: 0.92, out: 0.25, wide: 0.075, pace: 1.20 },
+    { from: 0.36, tail: 0.10, to: 1.00, out: 0.23, wide: 0.085, pace: 1.00 },
+    { from: 0.34, tail: 0.10, to: 0.86, out: 0.26, wide: 0.070, pace: 1.35 }
+]
+const CARD = 0.34           // half the width of a tongue's card
+
+/** One card each. position: -1..1, 0..1; `born`: from, tail, to, out; `kind`: wide, pace, number. */
+export function tongueGeometry() {
+    const pos = [], born = [], kind = [], index = []
+    TONGUES.forEach((g, n) => {
+        for (const [x, y] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) {
+            pos.push(x, y, 0)
+            born.push(g.from, g.tail, g.to, g.out)
+            kind.push(g.wide, g.pace, n)
+        }
+        index.push(n * 4, n * 4 + 1, n * 4 + 2, n * 4 + 2, n * 4 + 1, n * 4 + 3)
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('born', new THREE.Float32BufferAttribute(born, 4))
+    g.setAttribute('kind', new THREE.Float32BufferAttribute(kind, 3))
+    g.setIndex(index)
+    return g
+}
+
+/**
+ * @param {Node} shape positionGeometry.xy of tongueGeometry()
+ * @param {Node} spot  the foot of the fire, in the world
+ * @param {Node} t     seconds, with each fire's own offset
+ * @param {object} u   uniforms: colors (4), sway
+ * @param {boolean} trail the soft red one, instead of the flame itself
+ */
+export function tongues(shape, spot, t, u, trail = false) {
+    const born = attribute('born', 'vec4'), kind = attribute('kind', 'vec3')
+
+    // ── Vertex: which life this is, and how far into it.
+    const lives = t.mul(kind.y).add(fract(kind.z.mul(0.618)))
+    const age = fract(lives)
+    const dice = floor(lives).mul(13).add(kind.z)
+    const r1 = hash(dice.add(11)), r2 = hash(dice.add(317)), r3 = hash(dice.add(723))
+
+    // Up fast and slowing; the tail holds on to the body, then catches up.
+    const reach = mix(born.z.mul(0.86), born.z.mul(1.08), r2)
+    const top = mix(born.x, reach, age.oneMinus().pow(2).oneMinus())
+    const tail = mix(born.y, top, smoothstep(0.22, 1, age))
+    const long = top.sub(tail)
+    const wide = kind.x.mul(mix(0.8, 1.15, r3)).mul(smoothstep(0, 0.2, age)).mul(age.mul(age).mul(0.45).oneMinus())
+        .mul(smoothstep(0, 0.28, long))
+    // Blunt foot and sharp tip while it holds on; a thinning tail once it is loose.
+    const loose = smoothstep(0.2, 0.7, age)
+    const foot = mix(0.28, 0.85, loose), tip = mix(0.9, 0.62, loose)
+    const peak = foot.div(foot.add(tip))
+    const norm = peak.pow(foot).mul(peak.oneMinus().pow(tip)).reciprocal()
+
+    // Where it stands: round the axis as seen from here, but all of them just
+    // behind it, so the logs go in front. Each card a hair nearer than the one
+    // before: drawn in that order, their soft edges blend instead of leaving a
+    // dotted line where two overlap.
+    const away = spot.sub(cameraPosition).xz.normalize()
+    const turn = r1.mul(Math.PI * 2)
+    const aside = cos(turn).mul(away.y.negate()).add(sin(turn).mul(away.x)).mul(born.w)
+    const foothold = vec2(away.y.negate(), away.x).mul(aside).add(away.mul(kind.z.mul(-0.006).add(0.13)))
+    const y0 = shape.y.mul(1.9)
+    const sway = swayAt(y0, t, u.sway)
+    const position = vec3(
+        foothold.x.add(away.y.negate().mul(shape.x).mul(CARD)).add(sway.x), y0,
+        foothold.y.add(away.x.mul(shape.x).mul(CARD)).add(sway.y))
+
+    // ── Fragment.
+    const at = varying(vec2(shape.x.mul(CARD), y0), 'vTongueAt')
+    const span = varying(vec4(tail, long.max(1e-3), wide, norm), 'vTongueSpan')
+    const form = varying(vec4(foot, tip, r1.mul(40), age), 'vTongueForm')
+    const y = at.y, seed = form.z
+    const bend = sin(y.mul(6).sub(t.mul(9)).add(seed)).mul(0.035).add(sin(y.mul(11).sub(t.mul(13)).add(seed)).mul(0.014))
+        .mul(smoothstep(0.4, 1.1, y))
+    const x = at.x.sub(bend)
+    const lift = trail ? 0.07 : 0
+    const s = y.sub(span.x).sub(lift).div(span.y.add(lift * 0.6)).clamp(1e-3, 0.999)
+    const outlineHere = s.pow(form.x).mul(s.oneMinus().pow(form.y)).mul(span.w)
+    // Torn a little, each side on its own, and more the higher it is.
+    const edge = sign(x).mul(1.9).add(seed)
+    const torn = sin(y.mul(27).sub(t.mul(17)).add(edge)).mul(0.13).add(sin(y.mul(49).sub(t.mul(27)).add(edge.mul(2))).mul(0.08))
+        .mul(smoothstep(0.5, 1.1, y)).add(1)
+    const field = outlineHere.mul(span.z).mul(torn).sub(abs(x))
+        .sub(max(span.x.add(lift).sub(y), 0)).sub(max(y.sub(span.x).sub(span.y).sub(lift * 1.6), 0))
+
+    if (trail) {
+        const soft = mix(float(0.035), float(0.065), smoothstep(0.7, 1.4, y))
+        const q = max(field.negate().add(0.012), 0).div(soft)
+        const alpha = exp(q.mul(q).negate()).mul(smoothstep(0.62, 1.05, y)).mul(smoothstep(1.22, 1.66, y).oneMinus())
+            .mul(smoothstep(0, 0.05, span.z)).mul(smoothstep(0.24, 0.33, abs(at.x)).oneMinus())
+        return { position, alpha }
+    }
+    const warm = smoothstep(0.98, 1.24, y).max(smoothstep(0.55, 0.95, form.w).mul(0.75))
+    const red = smoothstep(1.16, 1.42, y)
+    // Only against the air: over the body it would draw the tongue's outline.
+    const rim = smoothstep(0, 0.02, field).oneMinus().mul(0.3).mul(smoothstep(0.86, 1.02, y))
+    const color = mix(mix(u.colors[0], u.colors[2], max(warm, rim)), u.colors[3], red)
+    // The tip has no edge of its own: it goes out into its trail.
+    const alpha = field.div(fwidth(field).max(1e-4)).add(0.5).clamp(0, 1)
+        .mul(smoothstep(1.14, 1.46, y).oneMinus())
     return { position, color, alpha }
 }
 
