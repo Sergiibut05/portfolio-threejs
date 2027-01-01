@@ -2,28 +2,29 @@ import * as THREE from 'three'
 import {
     cameraPosition, instancedArray, instanceIndex,
     hash, sin, cos, vec3, vec4, float, uniform,
-    uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
+    attribute, color as tint, uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { CAMPFIRE, FLAME_COLORS, cutFlame, flame, flameCard, flameCardGeometry } from './TSL/FlameNodes.js'
-import { excludeFromAO, ignoreAO } from './aoMask.js'
+import { FLAME_COLORS, flame, flameGeometry } from './TSL/FlameNodes.js'
+import { excludeFromAOByCoverage, ignoreAO } from './aoMask.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
+import { ATLAS, PropBatch } from './scene/PropParts.js'
+import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 
 /**
  * Fire — the campfire
  * -------------------
- * One flame drawn on a card that faces the camera, the same drawing as the
- * torches': see TSL/FlameNodes.js. Orange at the edge and yellow inside, never
- * white and never over 1.0: it does not ask for the bloom, its glow is the
- * halo's. (Before it there was an egg eaten by noise with a white-hot rim, and
- * then a bunch of solid 3D drops, which looked like plastic.)
+ * Sheets of fire one inside another: see TSL/FlameNodes.js. Red behind and
+ * yellow inside, never white and never over 1.0: it does not ask for the
+ * bloom, its glow is the halo's.
  *
  * All fires share THREE meshes (flame, embers, halo) through instancedArray +
  * mesh.count: three draws however many there are. Everything moves on the GPU;
  * the only work per frame here is the flicker of the point lights.
  *
- *   - Flame: drawn after its halo, over it (renderOrder), and writes depth.
- *   - Embers: launched fast from the base, slowing down as they drift.
+ *   - Flame: five sheets in one draw, after its halo and over it (renderOrder).
+ *   - Bed: coals among the logs over scorched sand, where the flame comes from.
+ *   - Embers: a few sparks, only at night.
  *   - Light: capped pool of PointLights, flickered in update().
  *
  * Usage:
@@ -40,7 +41,7 @@ export default class Fire {
         const isLow = this.experience.quality?.isLow
 
         this.maxFires = options.maxFires ?? 32
-        this.embersPerFire = options.embersPerFire ?? (isLow ? 5 : 9)
+        this.embersPerFire = options.embersPerFire ?? (isLow ? 4 : 6)
         this.maxLights = options.maxLights ?? (isLow ? 1 : 3)
         this.fireCount = 0
         this.lights = []
@@ -49,18 +50,12 @@ export default class Fire {
         this.uFlameSize  = uniform(1.0)
         this.uSwayAmt    = uniform(1.0)    // how much the tips sway
         this.uSpeed      = uniform(1.0)
-        this.flameLook = {
-            edge: uniform(new THREE.Color(FLAME_COLORS.edge)),
-            mid: uniform(new THREE.Color(FLAME_COLORS.mid)),
-            inner: uniform(new THREE.Color(FLAME_COLORS.inner)),
-            heart: uniform(new THREE.Color(FLAME_COLORS.heart)),
-            glow: uniform(1.05),
-            sway: this.uSwayAmt
-        }
+        this.uFlameGlow  = uniform(1.0)
+        this.flameColors = FLAME_COLORS.map((c) => uniform(new THREE.Color(c)))
 
         // ── Embers ──
         this.uEmberColor       = uniform(new THREE.Color('#ffac4d'))
-        this.uEmberSize        = uniform(0.035)
+        this.uEmberSize        = uniform(0.026)
         this.uEmberBrightness  = uniform(1.9)   // over 2 it crosses the bloom's threshold
         this.uEmberRise        = uniform(1.6)   // max rise height (× scale)
         this.uEmberDrift       = uniform(0.8)   // lateral drift amount (× scale)
@@ -100,36 +95,86 @@ export default class Fire {
         const fire = this._flameBuffer.toAttribute()
         const seed = hash(instanceIndex).mul(100.0)
 
-        // positionGeometry, NOT positionLocal, for the drawing: by the fragment
+        // positionGeometry, NOT positionLocal, for the shape: by the fragment
         // positionLocal carries the planet bend (CurvedWorld) and "height in
         // the flame" would sink with the distance to the player.
-        const P = positionGeometry.xy
         const t = time.mul(this.uSpeed).add(seed)
+        const { position, color, alpha } = flame(positionGeometry.xy, varying(t), { colors: this.flameColors, sway: this.uSwayAmt })
         const material = new THREE.MeshBasicNodeMaterial()
         material.name = 'FireFlames'
-        // Along the line of sight, so it does not move on screen, but in front
-        // of the logs' inner ends: they came out through the middle of it.
-        const towards = cameraPosition.sub(fire.xyz).normalize()
-        material.positionNode = fire.xyz.add(towards.mul(0.45).mul(fire.w))
-            .add(flameCard(P, fire.w.mul(this.uFlameSize)))
+        // Each vertex a little nearer along its own line of sight: the same
+        // picture, but the tips of the logs stay behind the fire.
+        const spot = fire.xyz.add(position.mul(fire.w).mul(this.uFlameSize))
+        material.positionNode = spot.add(cameraPosition.sub(spot).normalize().mul(0.22).mul(fire.w))
         material.fog = false
+        material.colorNode = color.mul(this.uFlameGlow)
+        material.opacityNode = alpha
+        material.transparent = true
+        // The sheets come in order, back to front, so each can write its
+        // depth: the tilt-shift then blurs the fire for where it is.
+        material.depthWrite = true
+        material.alphaTest = 0.12
+        // It does not receive shade: it is the light.
+        excludeFromAOByCoverage(material, alpha)
 
-        const { color, inside } = flame(varying(P, 'vFlame'), varying(t), CAMPFIRE, this.flameLook)
-        material.colorNode = color
-        cutFlame(material, inside)
-
-        this.flameMesh = new THREE.Mesh(flameCardGeometry(), material)
+        this.flameMesh = new THREE.Mesh(flameGeometry(), material)
         this.flameMesh.count = 1
-        this.flameMesh.renderOrder = 5             // over the halo, or the two planes cut each other
+        this.flameMesh.renderOrder = 5             // over the halo
         this.flameMesh.visible = false             // until the first addFire()
         this.flameMesh.frustumCulled = false       // positions live in instance data
-        // A fire does not receive shade: it is the light. excludeFromAO and
-        // not ignoreAO: it writes depth, so it still states its normal and
-        // still occludes what is behind it, like any solid.
-        excludeFromAO(material)
-
         this.scene.add(this.flameMesh)
         this.flameMaterial = material
+    }
+
+    // ───────────────────────────────────────────────────────────── Bed ──
+
+    /**
+     * Coals and scorched sand under every fire, in one draw. Without them the
+     * flame ended in a rounded edge over clean sand. Built with the fire, so
+     * that its shader is ready with the rest; if the atlas is late, update()
+     * tries again.
+     */
+    _buildBed() {
+        const map = this.experience.resources.items.tinyAtlas
+        if (!map) return
+        if (this.bedMesh) {                        // another fire: all of them anew
+            this.scene.remove(this.bedMesh)
+            this.bedMesh.geometry.dispose()
+            this.bedMesh.material.dispose()
+        }
+        // look: how red a vertex glows, its own time, and how much it covers.
+        const batch = new PropBatch({ uv: 2, look: 3 })
+        const rand = (n) => { const s = Math.sin(n * 91.7) * 4375.85; return s - Math.floor(s) }
+        for (let f = 0; f < this.fireCount; f++) {
+            const [x, y, z, scale] = this._flameData.subarray(f * 4, f * 4 + 4)
+            const reach = 0.56 * scale
+            batch.add(new THREE.RingGeometry(0.001, reach, 28, 4).rotateX(-Math.PI / 2),
+                new THREE.Matrix4().makeTranslation(x, y + 0.012, z), (name, px, py, pz) =>
+                    name === 'uv' ? ATLAS.black() : [0, 0, 0.62 * Math.max(0, 1 - Math.hypot(px - x, pz - z) / reach) ** 0.8])
+            for (let i = 0; i < 20; i++) {
+                const a = i * 2.39996, out = 0.3 * scale * Math.sqrt((i + 0.5) / 20)
+                const size = (0.042 + 0.034 * rand(i + 1)) * scale * (1.15 - 0.4 * i / 20)
+                const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rand(i) * 6, rand(i + 9) * 6, 0))
+                const put = new THREE.Matrix4().makeTranslation(x + Math.cos(a) * out, y + size * 0.45 + 0.03 * scale * (1 - i / 20), z + Math.sin(a) * out)
+                    .scale(new THREE.Vector3(size, size * 0.72, size)).multiply(turn)
+                const beat = rand(i + 4) * 6.28
+                batch.add(new THREE.IcosahedronGeometry(1, 0), put, (name, px, py, pz, n) =>
+                    name === 'uv' ? ATLAS.black() : [(1 - 0.55 * i / 20) * (0.25 + 0.75 * rand(Math.floor(n / 3) + i * 31)), beat, 1])
+            }
+        }
+        const material = createStylizedPropNodeMaterial({ map })
+        material.name = 'FireBed'
+        const base = vec4(material.outputNode), look = varying(attribute('look', 'vec3'))
+        const breath = sin(time.mul(1.7).add(look.y)).mul(0.25).add(0.75)
+        material.outputNode = vec4(base.rgb.add(tint('#ff4a0c').mul(look.x.mul(look.x)).mul(breath)), look.z)
+        material.transparent = true
+        material.polygonOffset = true
+        material.polygonOffsetFactor = -1
+        material.polygonOffsetUnits = -2
+        this.bedMesh = new THREE.Mesh(batch.build(), material)
+        this.bedMesh.name = 'FireBed'
+        this.bedMesh.renderOrder = 3
+        this.scene.add(this.bedMesh)
     }
 
     // ────────────────────────────────────────────────────────── Embers ──
@@ -174,7 +219,7 @@ export default class Fire {
         material.scaleNode = this.uEmberSize.mul(fireScale).mul(float(1.0).sub(c.mul(0.55)))
         material.outputNode = vec4(
             this.uEmberColor.mul(glow).mul(this.uEmberBrightness),
-            glow.mul(fade)
+            glow.mul(fade).mul(this.uGlowNight)
         )
         material.blending = THREE.AdditiveBlending
         material.transparent = true
@@ -289,6 +334,8 @@ export default class Fire {
         this.glowMesh.visible = true
         this.emberMesh.visible = true
 
+        this._buildBed()
+
         // Flickering point light — the thing that paints the surroundings
         // warm. Pooled and capped (lights are the only real per-fire cost).
         if (this.lights.length < this.maxLights) {
@@ -335,6 +382,8 @@ export default class Fire {
     }
 
     update() {
+        if (!this.bedMesh && this.fireCount > 0) this._buildBed()
+
         // El halo sigue al ciclo dia/noche -- ver el nodo donde se usa.
         // Environment interpola nightFactor entre sus paradas horarias, asi que
         // esto ya viene suavizado; no hace falta amortiguarlo aqui.
@@ -369,6 +418,8 @@ export default class Fire {
         // la imagen, no lo saca del frame. Lo unico que garantiza no aportar
         // nada es no estar.
         if (this.glowMesh) this.glowMesh.visible = lightNight > 0.01
+        // By day a spark is a speck of dirt on the sand.
+        if (this.emberMesh) this.emberMesh.visible = this.fireCount > 0 && lightNight > 0.01
 
         // Smooth campfire flicker: three sines at non-harmonic frequencies.
         // Only CPU cost of the whole system (a few Math.sin per frame).
@@ -394,9 +445,8 @@ export default class Fire {
         fShape.add(this.uFlameSize,  'value', 0.5, 2.0, 0.05).name('Size')
         fShape.add(this.uSwayAmt,    'value', 0.0, 3.0, 0.05).name('Sway')
         fShape.add(this.uSpeed,      'value', 0.0, 2.0, 0.05).name('Speed')
-        fShape.add(this.flameLook.glow,  'value', 0.5, 2.0, 0.05).name('Brightness')
-        for (const [name, u] of [['Edge', this.flameLook.edge], ['Middle', this.flameLook.mid], ['Inside', this.flameLook.inner], ['Heart', this.flameLook.heart]])
-            fShape.addColor({ value: u.value }, 'value').name(name)
+        fShape.add(this.uFlameGlow,  'value', 0.5, 2.0, 0.05).name('Brightness')
+        ['Edge', 'Outer', 'Inner', 'Heart'].forEach((name, i) => fShape.addColor({ value: this.flameColors[i].value }, 'value').name(name))
 
         // ── Embers ─────────────────────────────────────────────────────
         const fEmber = root.addFolder('Embers')
@@ -431,7 +481,7 @@ export default class Fire {
     }
 
     dispose() {
-        for (const mesh of [this.flameMesh, this.emberMesh, this.glowMesh]) {
+        for (const mesh of [this.flameMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
             if (!mesh) continue
             this.scene.remove(mesh)
             mesh.geometry?.dispose()

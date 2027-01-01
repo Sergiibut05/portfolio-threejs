@@ -1,129 +1,116 @@
 import * as THREE from 'three'
 import {
-    abs, cameraWorldMatrix, float, fract, fwidth, length, max, min, mix, select,
-    sin, smoothstep, vec2, vec3, vec4
+    abs, attribute, cameraPosition, float, floor, fract, max, mix, mod, positionWorld,
+    sin, cos, smoothstep, varying, vec2, vec3
 } from 'three/tsl'
-import { falloff } from './NoiseNodes.js'
 
 /**
- * The island's fire, shared by the campfire (Fire.js) and the torches
- * (Torches.js): a flame DRAWN on a card that faces the camera.
+ * The campfire's flame: sheets of fire one inside another, each a closed curtain
+ * round the logs whose top edge is cut into tongues that race upwards.
  *
- * Every tongue is a drop with a pointed top, and they are melted into one
- * another (a smooth minimum of distances), so the whole is a single shape with
- * one outline. The colour is the distance to that outline: orange at the edge,
- * yellow inside, as if lit from within, and never white.
+ * The two outer sheets are only drawn on their far side, behind everything,
+ * and the inner ones on their near side: so there is red behind, yellow in the
+ * middle and tongues crossing in front, and it changes as you walk round it.
  *
- * No noise and nothing eats it: a hole in a flame reads as an empty shell.
- * The tongues share the big sway and only differ in a ripple, so that two of
- * them never cross and close a gap between them. Keep the side ones short for
- * the same reason (checked over 1500 instants: no hole).
+ * The edge of a sheet is a HEIGHT for each direction, never noise against a
+ * threshold, so no sheet can have a hole in it (an eaten flame reads as an
+ * empty egg shell). Tried before, and out: that shell, solid 3D drops (they
+ * looked like plastic), and a drawing on a card facing the camera (a sticker).
  *
- * Flame units: x from -0.5 to 0.5, y from -0.05 to 1.3, for a fire about 1 tall.
+ * Flame units: about 1 tall, standing on y = 0.
  */
 
-/** x, half width, height, phase, how much faster than the tall one. */
-export const CAMPFIRE = {
-    tongues: [
-        [0, 0.2, 0.68, 0, 1],
-        [-0.15, 0.135, 0.33, 2.1, 1.25],
-        [0.155, 0.135, 0.4, 4.0, 1.15],
-        [-0.26, 0.08, 0.17, 1.1, 1.5],
-        [0.265, 0.075, 0.14, 5.2, 1.6]
-    ],
-    // x, half width, phase: what comes off the top, rises and shrinks away.
-    licks: [[-0.03, 0.06, 0], [0.07, 0.05, 0.5]]
-}
-export const TORCH = {
-    tongues: [
-        [0, 0.225, 0.66, 0, 1],
-        [-0.13, 0.15, 0.3, 2.1, 1.25],
-        [0.135, 0.15, 0.36, 4.0, 1.15]
-    ],
-    licks: [[0.02, 0.055, 0]]
-}
-export const FLAME_CARD = { width: 1.1, low: -0.08, high: 1.36 }
+/** From the back to the front, which is the order they are drawn in.
+ *  r, h: radius and height. far: its far side. from, to: colour at the edge and inside. */
+const SHEETS = [
+    { r: 0.30, h: 0.98, far: true, from: 0, to: 1, alpha: 0.96 },
+    { r: 0.23, h: 1.12, far: true, from: 0, to: 2, alpha: 1 },
+    { r: 0.15, h: 1.04, far: false, from: 1, to: 3, alpha: 1 },
+    { r: 0.22, h: 0.70, far: false, from: 1, to: 2, alpha: 0.96 },
+    { r: 0.26, h: 0.44, far: false, from: 2, to: 3, alpha: 0.94 }
+]
 
-const TIP = 0.006
+/** Where they would all close. */
+const TOP = 1.14
 
-/** Distance to a drop standing on the origin: round below (r), a point at h. */
-function drop(p, r, tip, h) {
-    const x = abs(p.x)
-    const b = r.sub(tip).div(h)
-    const a = b.mul(b).oneMinus().max(0.0001).sqrt()
-    const k = p.y.mul(a).sub(x.mul(b))
-    return select(k.lessThan(0), length(vec2(x, p.y)).sub(r),
-        select(k.greaterThan(a.mul(h)), length(vec2(x, p.y.sub(h))).sub(tip), x.mul(a).add(p.y.mul(b)).sub(r)))
-}
+/** Edge to heart, on screen after ACES: red, orange, amber, yellow. No white. */
+export const FLAME_COLORS = ['#e6300a', '#ff5c0d', '#ff8712', '#ffb329']
 
-/** Two distances melted together over k. */
-function melt(a, b, k) {
-    const h = max(float(k).sub(abs(a.sub(b))), 0).div(k)
-    return min(a, b).sub(h.mul(h).mul(k * 0.25))
+/** All the sheets in one geometry. position: angle, 0..1 up; `sheet`: r, h, alpha, number. */
+export function flameGeometry(around = 48, up = 18) {
+    const pos = [], sheet = [], ramp = [], index = []
+    SHEETS.forEach(({ r, h, far, from, to, alpha }, k) => {
+        const first = pos.length / 3
+        for (let j = 0; j <= up; j++) for (let i = 0; i <= around; i++) {
+            pos.push(i / around * Math.PI * 2, j / up, 0)
+            sheet.push(r, h, alpha, k)
+            ramp.push(from, to)
+        }
+        for (let j = 0; j < up; j++) for (let i = 0; i < around; i++) {
+            const a = first + j * (around + 1) + i, b = a + 1, c = a + around + 1, d = c + 1
+            if (far) index.push(a, b, c, c, b, d)
+            else index.push(a, c, b, c, d, b)
+        }
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('sheet', new THREE.Float32BufferAttribute(sheet, 4))
+    g.setAttribute('ramp', new THREE.Float32BufferAttribute(ramp, 2))
+    g.setIndex(index)
+    return g
 }
 
 /**
- * @param {Node} p    vec2, flame units
- * @param {Node} t    seconds, with each fire's own offset
- * @param {object} kind CAMPFIRE or TORCH
- * @param {object} u  uniforms: edge, mid, inner, heart (colours), glow, sway
- * @returns {{color: Node, inside: Node}} inside: over 0 where there is flame
+ * @param {Node} shape positionGeometry.xy of flameGeometry()
+ * @param {Node} t     seconds, with each fire's own offset
+ * @param {object} u   uniforms: colors (4), sway
+ * @returns {{position: Node, color: Node, alpha: Node}} position in flame units
  */
-export function flame(p, t, kind, u) {
-    const y = p.y.max(0)
-    let d = null
-    for (const [cx, r, h, phase, quick] of kind.tongues) {
-        const tall = sin(t.mul(4.3 * quick).add(phase)).mul(0.16)
-            .add(sin(t.mul(7.1 * quick).add(phase * 1.7)).mul(0.09)).add(1).mul(h)
-        const bend = y.mul(y).mul(0.17).mul(sin(t.mul(2.1)))
-            .add(y.mul(0.12).mul(sin(y.mul(6.2).sub(t.mul(5.6)).add(phase * 0.22)))).mul(u.sway)
-        const x = p.x.sub(y.div(0.7).min(1).mul(-0.12).add(1).mul(cx)).sub(bend)
-        const one = drop(vec2(x, p.y.sub(0.15 + cx * cx * 1.1)), float(r), float(TIP), tall)
-        d = d ? melt(d, one, 0.09) : one
+export function flame(shape, t, u) {
+    const angle = shape.x, v = shape.y
+    const sheet = attribute('sheet', 'vec4'), ramp = attribute('ramp', 'vec2')
+
+    // ── Vertex: wide among the coals, a belly low down, closing towards the
+    // top. The outline goes by HEIGHT, the same one for every sheet, and so
+    // does the sway: each stays inside the next, and none cuts another's tongues.
+    const h = v.mul(sheet.y)
+    const f = h.div(TOP)
+    const radius = sheet.x.mul(f.mul(0.95).sub(f.mul(f).mul(1.76)).add(0.86))
+    const swayX = h.mul(h).mul(0.12).mul(sin(t.mul(2))).add(h.mul(0.065).mul(sin(h.mul(5).sub(t.mul(5.5))))).mul(u.sway)
+    const swayZ = h.mul(h).mul(0.09).mul(cos(t.mul(1.7))).add(h.mul(0.065).mul(cos(h.mul(5).sub(t.mul(5))))).mul(u.sway)
+    const position = vec3(cos(angle).mul(radius).add(swayX), h, sin(angle).mul(radius).add(swayZ))
+
+    // ── Fragment: how high the sheet reaches in this direction.
+    const at = varying(vec3(angle, v, h), 'vFlameAt')
+    const k = varying(sheet.w, 'vFlameSheet').round()
+    const seed = k.mul(1.37)
+    // Tongues lean as they rise, and the lean travels up with them.
+    const a = at.x.add(at.y.mul(0.55).mul(sin(t.mul(0.9).add(seed))))
+        .add(sin(at.y.mul(9).sub(t.mul(7)).add(seed)).mul(0.15))
+    // Whole numbers picked by a golden ratio: a sin() hash of an interpolated
+    // value is not the same in every pixel of one tongue.
+    const tongues = (x, many, salt) => {
+        const p = x.div(Math.PI * 2).mul(many).add(seed)
+        const id = mod(floor(p), many).add(k.mul(7)).add(salt)
+        const beat = sin(t.mul(fract(id.mul(0.7549)).mul(1.8).add(3)).add(fract(id.mul(0.618)).mul(Math.PI * 2)))
+        return abs(fract(p).sub(0.5)).mul(2).max(1e-4).pow(1.25).oneMinus().mul(beat.mul(0.27).add(0.73))
     }
-    for (const [cx, r, phase] of kind.licks) {
-        const life = fract(t.mul(0.8).add(phase))
-        const size = life.div(0.25).min(1).mul(life.oneMinus().max(0.0001).pow(0.8))
-        const x = p.x.sub(cx).sub(sin(life.mul(5).add(t).add(phase * 9)).mul(0.07))
-        const one = drop(vec2(x, p.y.sub(life.mul(0.62).add(0.62))),
-            size.mul(r).add(0.001), size.mul(0.0025), size.mul(r * 2.4).add(0.004))
-        d = melt(d, one, 0.06)
+    const reach = max(tongues(a, 5, 0), tongues(a.add(0.5), 7, 3).mul(0.86)).mul(0.68).add(0.3)
+    const inside = reach.sub(at.y)
+
+    const shade = (i) => {
+        let c = u.colors[0]
+        for (let n = 1; n < 4; n++) c = mix(c, u.colors[n], i.sub(n - 1).clamp(0, 1))
+        return c
     }
-    const inside = d.negate().toVar()
-    // Hotter low down: the edge goes from orange to amber at the foot.
-    const heat = inside.add(falloff(0.35, 0, p.y).mul(0.055)).sub(y.mul(0.012))
-    const inner = mix(mix(mix(u.edge, u.mid, smoothstep(0, 0.05, heat)),
-        u.inner, smoothstep(0.055, 0.105, heat)), u.heart, smoothstep(0.115, 0.17, heat))
-    return { color: inner.mul(u.glow), inside }
-}
+    const from = varying(shade(ramp.x), 'vFlameFrom'), to = varying(shade(ramp.y), 'vFlameTo')
+    const color = mix(from, to, smoothstep(0.02, 0.34, inside))
 
-/**
- * Where a corner of the card goes, from the fire's foot. Upright from the
- * side, and leaning back halfway with a camera that looks down on it, or from
- * above it would be seen squashed.
- */
-export function flameCard(p, size) {
-    const right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz
-    const up = mix(vec3(0, 1, 0), cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, 0.5).normalize()
-    return right.mul(p.x).add(up.mul(p.y)).mul(size)
-}
-
-/** The card itself, its positions already in flame units. */
-export function flameCardGeometry() {
-    const { width, low, high } = FLAME_CARD
-    return new THREE.PlaneGeometry(width, high - low).translate(0, (high + low) / 2, 0)
-}
-
-/** On screen, after ACES: orange, amber, butter yellow. */
-export const FLAME_COLORS = { edge: '#ff5a14', mid: '#ff8620', inner: '#ffae2b', heart: '#ffd35a' }
-
-/**
- * The outline, one pixel soft. Through the transparent pass only so that it
- * goes after the halo and covers it; it is solid, and writes its depth.
- */
-export function cutFlame(material, inside) {
-    material.transparent = true
-    material.depthWrite = true
-    material.opacityNode = inside.div(fwidth(inside).max(1e-5)).add(0.5).clamp(0, 1)
-    material.alphaTest = 0.05
+    const out = vec2(cos(at.x), sin(at.x))
+    const look = cameraPosition.sub(positionWorld).xz.normalize()
+    // Seen edge-on a sheet is a hair: let it go before that.
+    const facing = smoothstep(0.06, 0.38, abs(out.dot(look)))
+    const alpha = smoothstep(0, 0.05, inside).mul(varying(sheet.z, 'vFlameAlpha'))
+        .mul(smoothstep(0.0, 0.34, at.z)).mul(facing)
+    return { position, color, alpha }
 }
