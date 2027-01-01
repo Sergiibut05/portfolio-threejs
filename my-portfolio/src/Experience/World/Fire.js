@@ -5,25 +5,40 @@ import {
     attribute, color as tint, uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { FLAME_COLORS, flame, flameGeometry } from './TSL/FlameNodes.js'
-import { excludeFromAOByCoverage, ignoreAO } from './aoMask.js'
+import { FLAME_COLORS, aura, flame, flameGeometry } from './TSL/FlameNodes.js'
+import { excludeFromAO, excludeFromAOByCoverage, ignoreAO } from './aoMask.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
 import { ATLAS, PropBatch } from './scene/PropParts.js'
 import { createStylizedPropNodeMaterial } from './scene/StylizedPropMaterial.js'
 
+/** The teepee, in flame units: where a log stands (angle, distance), how far
+ *  from the axis it crosses the others, its length and its thickness. */
+const LOGS = [
+    [0.35, 0.30, 0.035, 0.98, 0.066],
+    [1.35, 0.31, 0.045, 0.80, 0.058],
+    [2.30, 0.29, 0.040, 0.90, 0.064],
+    [3.35, 0.31, 0.035, 0.84, 0.058],
+    [4.25, 0.30, 0.045, 0.94, 0.068],
+    [5.35, 0.31, 0.040, 0.76, 0.056]
+]
+const CROSSING = 0.66       // how high they meet
+
 /**
  * Fire — the campfire
  * -------------------
- * Sheets of fire one inside another: see TSL/FlameNodes.js. Red behind and
- * yellow inside, never white and never over 1.0: it does not ask for the
- * bloom, its glow is the halo's.
+ * After Petit Planet's: logs standing in a teepee, glowing orange, and a flat
+ * yellow fire behind and between them (TSL/FlameNodes.js). Never white and
+ * never over 1.0: it does not ask for the bloom, its glow is the aura's and,
+ * at night, the halo's.
  *
- * All fires share THREE meshes (flame, embers, halo) through instancedArray +
- * mesh.count: three draws however many there are. Everything moves on the GPU;
- * the only work per frame here is the flicker of the point lights.
+ * Every mesh holds all the fires, so the draws are the same however many there
+ * are. Everything moves on the GPU; the only work per frame here is the
+ * flicker of the point lights.
  *
- *   - Flame: five sheets in one draw, after its halo and over it (renderOrder).
- *   - Bed: coals among the logs over scorched sand, where the flame comes from.
+ *   - Aura: red, round the fire, day and night. Halo: a wide one, only at night.
+ *   - Flame: two shells in one draw, after both of them.
+ *   - Logs: lit by themselves, not by the sun.
+ *   - Bed: coals round their feet over scorched sand.
  *   - Embers: a few sparks, only at night.
  *   - Light: capped pool of PointLights, flickered in update().
  *
@@ -51,6 +66,8 @@ export default class Fire {
         this.uSwayAmt    = uniform(1.0)    // how much the tips sway
         this.uSpeed      = uniform(1.0)
         this.uFlameGlow  = uniform(1.0)
+        this.uAuraColor  = uniform(new THREE.Color('#ff3c0e'))
+        this.uAuraAmount = uniform(0.42)
         this.flameColors = FLAME_COLORS.map((c) => uniform(new THREE.Color(c)))
 
         // ── Embers ──
@@ -80,6 +97,7 @@ export default class Fire {
         this._debugScale = { value: 1.2 }
 
         this._buildFlames()
+        this._buildAura()
         this._buildEmbers()
         this._buildGlow()
 
@@ -102,18 +120,14 @@ export default class Fire {
         const { position, color, alpha } = flame(positionGeometry.xy, varying(t), { colors: this.flameColors, sway: this.uSwayAmt })
         const material = new THREE.MeshBasicNodeMaterial()
         material.name = 'FireFlames'
-        // Each vertex a little nearer along its own line of sight: the same
-        // picture, but the tips of the logs stay behind the fire.
-        const spot = fire.xyz.add(position.mul(fire.w).mul(this.uFlameSize))
-        material.positionNode = spot.add(cameraPosition.sub(spot).normalize().mul(0.22).mul(fire.w))
+        material.positionNode = fire.xyz.add(position.mul(fire.w).mul(this.uFlameSize))
         material.fog = false
         material.colorNode = color.mul(this.uFlameGlow)
         material.opacityNode = alpha
         material.transparent = true
-        // The sheets come in order, back to front, so each can write its
-        // depth: the tilt-shift then blurs the fire for where it is.
+        // Body first and heart after, so each can write its depth: the tilt-shift then blurs the fire for where it is.
         material.depthWrite = true
-        material.alphaTest = 0.12
+        material.alphaTest = 0.3
         // It does not receive shade: it is the light.
         excludeFromAOByCoverage(material, alpha)
 
@@ -124,6 +138,74 @@ export default class Fire {
         this.flameMesh.frustumCulled = false       // positions live in instance data
         this.scene.add(this.flameMesh)
         this.flameMaterial = material
+    }
+
+    _buildAura() {
+        const fire = this._flameBuffer.toAttribute()
+        const { position, alpha } = aura(positionGeometry.xy, fire.xyz)
+        const material = new THREE.MeshBasicNodeMaterial()
+        material.name = 'FireAura'
+        material.positionNode = fire.xyz.add(position.mul(fire.w).mul(this.uFlameSize))
+        material.fog = false
+        material.colorNode = this.uAuraColor
+        material.opacityNode = alpha.mul(this.uAuraAmount)
+        material.transparent = true
+        material.depthWrite = false
+        ignoreAO(material)
+        this.auraMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 1, 8, 8).translate(0, 0.5, 0), material)
+        this.auraMesh.count = 1
+        this.auraMesh.renderOrder = 4
+        this.auraMesh.visible = false
+        this.auraMesh.frustumCulled = false
+        this.scene.add(this.auraMesh)
+    }
+
+    // ──────────────────────────────────────────────────────────── Logs ──
+
+    /** The glowing teepee of every fire, in one draw. */
+    _buildLogs() {
+        if (this.logMesh) {
+            this.scene.remove(this.logMesh)
+            this.logMesh.geometry.dispose()
+            this.logMesh.material.dispose()
+        }
+        // heat: 0 at the foot, 1 at the top; face: how light that side is.
+        const batch = new PropBatch({ look: 2 })
+        const SIDES = 7, up = new THREE.Vector3(0, 1, 0)
+        for (let f = 0; f < this.fireCount; f++) {
+            const [x, y, z, scale] = this._flameData.subarray(f * 4, f * 4 + 4)
+            LOGS.forEach(([angle, out, off, length, thick], n) => {
+                const foot = new THREE.Vector3(Math.cos(angle) * out, -0.03, Math.sin(angle) * out)
+                // Past the axis by one side, so that they lean on each other.
+                const cross = new THREE.Vector3(-Math.sin(angle) * off, CROSSING, Math.cos(angle) * off)
+                const along = cross.sub(foot).normalize()
+                // Wider at both ends, like a sawn branch.
+                const rings = [[0, 1.12], [0.3, 0.95], [0.75, 0.94], [1, 1.14]].map(([v, r]) => new THREE.Vector2(r * thick, v * length))
+                const g = new THREE.LatheGeometry([...rings, new THREE.Vector2(0, length)], SIDES).toNonIndexed()
+                g.computeVertexNormals()
+                const normal = g.attributes.normal, lid = []
+                for (let i = 0; i < normal.count; i++) lid.push(normal.getY(i) > 0.9)
+                const put = new THREE.Matrix4().makeTranslation(x, y, z).scale(new THREE.Vector3(scale, scale, scale))
+                    .multiply(new THREE.Matrix4().makeTranslation(foot.x, foot.y, foot.z))
+                    .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up, along)))
+                    .multiply(new THREE.Matrix4().makeRotationY(n * 1.7))
+                batch.add(g, put, (name, px, py, pz, i) => {
+                    const side = Math.floor(i / 6) % SIDES
+                    return [(py - y) / scale, lid[i] ? 1.16 : 0.92 + 0.16 * ((side * 3 + n) % SIDES) / SIDES]
+                })
+            })
+        }
+        const look = varying(attribute('look', 'vec2'))
+        const material = new THREE.MeshBasicNodeMaterial()
+        material.name = 'FireLogs'
+        material.fog = false
+        const breath = sin(time.mul(2.3).sub(look.x.mul(7))).mul(0.05).add(1)
+        material.colorNode = mix(tint('#f0440e'), tint('#ff7414'), smoothstep(0.0, 0.62, look.x)).mul(look.y).mul(breath)
+        excludeFromAO(material)
+        this.logMesh = new THREE.Mesh(batch.build(), material)
+        this.logMesh.name = 'FireLogs'
+        this.logMesh.castShadow = true
+        this.scene.add(this.logMesh)
     }
 
     // ───────────────────────────────────────────────────────────── Bed ──
@@ -166,7 +248,7 @@ export default class Fire {
         material.name = 'FireBed'
         const base = vec4(material.outputNode), look = varying(attribute('look', 'vec3'))
         const breath = sin(time.mul(1.7).add(look.y)).mul(0.25).add(0.75)
-        material.outputNode = vec4(base.rgb.add(tint('#ff4a0c').mul(look.x.mul(look.x)).mul(breath)), look.z)
+        material.outputNode = vec4(base.rgb.add(tint('#ff5210').mul(look.x.mul(look.x)).mul(1.9).mul(breath)), look.z)
         material.transparent = true
         material.polygonOffset = true
         material.polygonOffsetFactor = -1
@@ -327,13 +409,14 @@ export default class Fire {
         this._glowBuffer.value.needsUpdate = true
         this._emberBuffer.value.needsUpdate = true
 
-        this.flameMesh.count = this.fireCount
+        this.flameMesh.count = this.auraMesh.count = this.fireCount
         this.glowMesh.count = this.fireCount
         this.emberMesh.count = this.fireCount * this.embersPerFire
-        this.flameMesh.visible = true
+        this.flameMesh.visible = this.auraMesh.visible = true
         this.glowMesh.visible = true
         this.emberMesh.visible = true
 
+        this._buildLogs()
         this._buildBed()
 
         // Flickering point light — the thing that paints the surroundings
@@ -446,7 +529,10 @@ export default class Fire {
         fShape.add(this.uSwayAmt,    'value', 0.0, 3.0, 0.05).name('Sway')
         fShape.add(this.uSpeed,      'value', 0.0, 2.0, 0.05).name('Speed')
         fShape.add(this.uFlameGlow,  'value', 0.5, 2.0, 0.05).name('Brightness')
-        ['Edge', 'Outer', 'Inner', 'Heart'].forEach((name, i) => fShape.addColor({ value: this.flameColors[i].value }, 'value').name(name))
+        ['Body', 'Heart', 'Tongue', 'Tip'].forEach((name, i) => fShape.addColor({ value: this.flameColors[i].value }, 'value').name(name))
+
+        fShape.addColor({ value: this.uAuraColor.value }, 'value').name('Aura')
+        fShape.add(this.uAuraAmount, 'value', 0.0, 1.0, 0.02).name('Aura amount')
 
         // ── Embers ─────────────────────────────────────────────────────
         const fEmber = root.addFolder('Embers')
@@ -481,7 +567,7 @@ export default class Fire {
     }
 
     dispose() {
-        for (const mesh of [this.flameMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
+        for (const mesh of [this.flameMesh, this.auraMesh, this.logMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
             if (!mesh) continue
             this.scene.remove(mesh)
             mesh.geometry?.dispose()

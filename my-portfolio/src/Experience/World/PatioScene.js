@@ -318,6 +318,8 @@ export default class PatioScene {
             this.pieces.parkThings = new StaticPiece('parkThings', r.parkThingsModel, {
                 map: r.forestAtlas || null
             })
+            // The fire brings its own logs, standing (Fire._buildLogs).
+            this.pieces.parkThings.root.getObjectByName('Campfire_Cylinder009')?.removeFromParent()
         }
 
         await frame()
