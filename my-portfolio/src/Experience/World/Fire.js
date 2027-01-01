@@ -5,7 +5,7 @@ import {
     attribute, color as tint, uv, time, smoothstep, mix, fract, length, clamp, positionGeometry, varying
 } from 'three/tsl'
 import Experience from '../Experience.js'
-import { FLAME_COLORS, aura, flame, flameGeometry, tongueGeometry, tongues } from './TSL/FlameNodes.js'
+import { FLAME_COLORS, aura, flame, flameGeometry, crown, crownGeometry } from './TSL/FlameNodes.js'
 import { excludeFromAO, excludeFromAOByCoverage, ignoreAO } from './aoMask.js'
 import { adoptPointLight } from './scene/DefaultLighting.js'
 import { ATLAS, PropBatch } from './scene/PropParts.js'
@@ -37,7 +37,7 @@ const CROSSING = 0.66       // how high they meet
  *
  *   - Aura: red, round the fire, day and night. Halo: a wide one, only at night.
  *   - Flame: two shells in one draw, after both of them.
- *   - Tongues: what comes off the top, in two draws: their red trails and them.
+ *   - Crown: the top of it with its tongues, in two draws: its red trail and it.
  *   - Logs: lit by themselves, not by the sun.
  *   - Bed: coals round their feet over scorched sand.
  *   - Embers: a few sparks, only at night.
@@ -68,7 +68,7 @@ export default class Fire {
         this.uSpeed      = uniform(1.0)
         this.uFlameGlow  = uniform(1.0)
         this.uTrailColor  = uniform(new THREE.Color('#ff4a0e'))
-        this.uTrailAmount = uniform(0.55)
+        this.uTrailAmount = uniform(0.45)
         this.uAuraColor  = uniform(new THREE.Color('#ff5014'))
         this.uAuraAmount = uniform(0.38)
         this.flameColors = FLAME_COLORS.map((c) => uniform(new THREE.Color(c)))
@@ -100,7 +100,7 @@ export default class Fire {
         this._debugScale = { value: 1.2 }
 
         this._buildFlames()
-        this._buildTongues()
+        this._buildCrown()
         this._buildAura()
         this._buildEmbers()
         this._buildGlow()
@@ -144,11 +144,11 @@ export default class Fire {
         this.flameMaterial = material
     }
 
-    _buildTongues() {
+    _buildCrown() {
         const fire = this._flameBuffer.toAttribute()
         const t = time.mul(this.uSpeed).add(hash(instanceIndex).mul(100.0))
         const make = (name, trail) => {
-            const { position, color, alpha } = tongues(positionGeometry.xy, fire.xyz, t,
+            const { position, color, alpha } = crown(positionGeometry.xy, fire.xyz, t,
                 { colors: this.flameColors, sway: this.uSwayAmt }, trail)
             const material = new THREE.MeshBasicNodeMaterial()
             material.name = name
@@ -166,17 +166,17 @@ export default class Fire {
                 material.alphaTest = 0.06
                 excludeFromAOByCoverage(material, alpha)
             }
-            const mesh = new THREE.Mesh(tongueGeometry(), material)
+            const mesh = new THREE.Mesh(crownGeometry(), material)
             mesh.name = name
             mesh.count = 1
-            mesh.renderOrder = trail ? 4.5 : 5.5    // the trail under the flame, the tongues over it
+            mesh.renderOrder = trail ? 4.5 : 5.5    // the trail under the flame, the crown over it
             mesh.visible = false
             mesh.frustumCulled = false
             this.scene.add(mesh)
             return mesh
         }
-        this.trailMesh = make('FireTrails', true)
-        this.tongueMesh = make('FireTongues', false)
+        this.trailMesh = make('FireTrail', true)
+        this.crownMesh = make('FireCrown', false)
     }
 
     _buildAura() {
@@ -449,10 +449,10 @@ export default class Fire {
         this._glowBuffer.value.needsUpdate = true
         this._emberBuffer.value.needsUpdate = true
 
-        this.flameMesh.count = this.auraMesh.count = this.trailMesh.count = this.tongueMesh.count = this.fireCount
+        this.flameMesh.count = this.auraMesh.count = this.trailMesh.count = this.crownMesh.count = this.fireCount
         this.glowMesh.count = this.fireCount
         this.emberMesh.count = this.fireCount * this.embersPerFire
-        this.flameMesh.visible = this.auraMesh.visible = this.trailMesh.visible = this.tongueMesh.visible = true
+        this.flameMesh.visible = this.auraMesh.visible = this.trailMesh.visible = this.crownMesh.visible = true
         this.glowMesh.visible = true
         this.emberMesh.visible = true
 
@@ -610,7 +610,7 @@ export default class Fire {
     }
 
     dispose() {
-        for (const mesh of [this.flameMesh, this.auraMesh, this.trailMesh, this.tongueMesh, this.logMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
+        for (const mesh of [this.flameMesh, this.auraMesh, this.trailMesh, this.crownMesh, this.logMesh, this.bedMesh, this.emberMesh, this.glowMesh]) {
             if (!mesh) continue
             this.scene.remove(mesh)
             mesh.geometry?.dispose()

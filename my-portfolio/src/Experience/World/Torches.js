@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import {
-    attribute, cameraPosition, cameraWorldMatrix, color, cos, float, length, mix,
+    attribute, cameraPosition, color, cos, float, length, mix,
     normalWorld, positionGeometry, positionWorld, sin, smoothstep, time, uniform, varying, vec3, vec4
 } from 'three/tsl'
 import Experience from '../Experience.js'
@@ -90,6 +90,7 @@ const FLAME_H = 0.4
 const DROP = [[0, 0], [0.6, 0.02], [0.88, 0.1], [1, 0.23], [0.93, 0.38], [0.74, 0.54], [0.5, 0.69], [0.27, 0.83], [0.1, 0.94], [0.001, 1]]
 const POOL_R = 1.9
 const POOL_LIFT = 0.014          // over the sand, plus a depth offset
+const HALO_BACK = 0.24           // behind the post, clear of the bowl
 const HALO = 1, POOL = 0, SHADE = -1
 
 /** Tiny_Atlas (see PropParts): the honey ramp of the parchment colours. */
@@ -422,7 +423,16 @@ export default class Torches {
         const disc = attribute('disc', 'vec4')
         const isHalo = disc.z.max(0), isShade = disc.z.negate().max(0)
         const lit = this.uLit.dot(attribute('pick', 'vec4'))
-        const open = cameraWorldMatrix.mul(vec4(disc.xy.mul(this.uHaloSize), 0, 0)).xyz
+        // The halo stands upright behind the post, stretched to look round from
+        // above. Squarely facing the camera and through the flame, it cut the
+        // bowl in two: boards behind it took the glow and those in front did
+        // not, in hard dark wedges. The wood has its own glow (`_woodMaterial`).
+        const look = attribute('foot', 'vec3').sub(cameraPosition)
+        const flat = length(look.xz).max(1e-3), away = look.xz.div(flat)
+        const steep = look.y.negate().div(flat).clamp(0, 1.5)
+        const rise = disc.y.mul(this.uHaloSize).mul(steep.mul(steep).add(1).sqrt()).sub(steep.mul(HALO_BACK))
+        const side = disc.x.mul(this.uHaloSize)
+        const open = vec3(away.y.negate().mul(side).add(away.x.mul(HALO_BACK)), rise, away.x.mul(side).add(away.y.mul(HALO_BACK)))
         const out = lit.add(isShade).lessThan(0.002)
         material.positionNode = out.select(attribute('foot', 'vec3'), positionGeometry.add(open.mul(isHalo)))
 
